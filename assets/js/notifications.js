@@ -1,4 +1,5 @@
 import { auth, db } from "../../firebase/firebase-config.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   addDoc,
   collection,
@@ -8,7 +9,8 @@ import {
   query,
   serverTimestamp,
   updateDoc,
-  doc
+  doc,
+  where
 } from "../../firebase/tenant-data.js";
 
 const list = document.getElementById("notificationList");
@@ -85,6 +87,7 @@ export async function loadNotifications() {
   try {
     const snapshot = await getDocs(query(
       collection(db, "notifications"),
+      where("recipientUid", "==", uid),
       orderBy("createdAt", "desc"),
       limit(30)
     ));
@@ -119,5 +122,7 @@ export async function publishMessNotification({
 }
 
 if (refreshButton) refreshButton.addEventListener("click", loadNotifications);
-if (auth.currentUser) loadNotifications();
-auth.onAuthStateChanged?.(user => { if (user) loadNotifications(); });
+onAuthStateChanged(auth, user => {
+  if (user) loadNotifications();
+  else if (list) render([]);
+});
