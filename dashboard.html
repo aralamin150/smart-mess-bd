@@ -284,6 +284,18 @@ span{
     color:#475569;
 }
 
+.notification-item{padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;margin:10px 0;background:#fff}
+.notification-item.is-unread{border-left:4px solid #2563eb;background:#f8fbff}
+.notification-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.notification-message{margin:8px 0 4px;overflow-wrap:anywhere}
+.notification-meta,.notification-empty{font-size:13px;color:#64748b}
+.notification-priority{font-size:11px;text-transform:uppercase;border-radius:20px;padding:3px 9px;background:#e2e8f0;color:#334155}
+.priority-critical,.priority-high{background:#fee2e2;color:#991b1b}
+.priority-normal{background:#dbeafe;color:#1e40af}
+.priority-info{background:#e2e8f0;color:#334155}
+.dark-mode .notification-item{background:#172033;border-color:#334155}
+.dark-mode .notification-item.is-unread{background:#1e293b}
+ 
 /* MOBILE */
 
 @media(max-width:768px){
@@ -661,6 +673,17 @@ onclick="location.href='pages/reports/reports.html'">
 </div>
 
 </div>
+<!-- CENTRAL NOTIFICATION CENTER -->
+<div class="today-menu-card notification-center">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h3 class="mb-0">🔔 Notification Center <span class="badge bg-danger" id="notificationCount">0</span></h3>
+    <button type="button" class="btn btn-outline-primary btn-sm" id="refreshNotifications">Refresh</button>
+  </div>
+  <div id="notificationList" aria-live="polite">
+    <p class="notification-empty">নোটিফিকেশন লোড হচ্ছে...</p>
+  </div>
+</div>
+
 <!-- ACTIVITY PANEL -->
 
 <div class="today-menu-card">
@@ -779,7 +802,7 @@ Next ▶
 <script src="assets/js/toast.js"></script>
 
 <script src="assets/js/loader.js"></script>
-<script type="module" src="assets/js/dashboard.js"></script>
+<script type="module" src="assets/js/dashboard.js"></script>\n<script type="module" src="assets/js/notifications.js"></script>
 <script type="module" src="assets/js/activity.js"></script>
 
 
