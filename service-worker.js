@@ -5,6 +5,13 @@ const EXTERNAL_RUNTIME_HOSTS = new Set([
   "cdn.jsdelivr.net",
   "cdnjs.cloudflare.com"
 ]);
+const EXTERNAL_PRECACHE = [
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js",
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js",
+  "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js",
+  "https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css",
+  "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+];
 const SHELL = [
   "/",
   "/index.html",
@@ -43,6 +50,17 @@ self.addEventListener("install", event => {
     const cache = await caches.open(CACHE_NAME);
     // Install only after the complete same-origin app shell is available.
     await cache.addAll(SHELL);
+    // Best-effort warm-up for pinned third-party runtime modules/styles.
+    // A CDN outage must not prevent the same-origin shell from installing.
+    await Promise.all(EXTERNAL_PRECACHE.map(async url => {
+      try {
+        const request = new Request(url, { mode: "cors", credentials: "omit" });
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response);
+      } catch (error) {
+        console.warn("Optional offline dependency was not cached:", url, error);
+      }
+    }));
     await self.skipWaiting();
   })());
 });
