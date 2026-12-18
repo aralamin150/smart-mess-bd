@@ -20,7 +20,7 @@ onAuthStateChanged(auth,async user=>{
  if(!user){showError("Sign in with an approved administrator account.");return;}
  try{
   await user.reload();if(auth.currentUser?.uid!==user.uid||!user.emailVerified)throw new Error("A verified email is required.");
-  const profileSnapshot=await getDoc(db,"users",user.uid);if(!profileSnapshot.exists())throw new Error("Your tenant profile could not be verified.");
+  const profileSnapshot=await getDoc(doc(db,"users",user.uid));if(!profileSnapshot.exists())throw new Error("Your tenant profile could not be verified.");
   const profile=profileSnapshot.data();if(profile.role!=="admin"||!["active","Active",undefined].includes(profile.status)||!profile.messId)throw new Error("This page is restricted to an active Mess Admin.");
   const accountQuery=query(collection(db,"users"),where("messId","==",profile.messId),limit(fetchLimit)),snapshot=await getDocs(accountQuery);
   if(auth.currentUser?.uid!==user.uid)return;
