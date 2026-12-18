@@ -2265,18 +2265,22 @@ service cloud.firestore {
       }
 
       match /{collectionName}/{document=**} {
-        allow read: if collectionName in [
+        allow read: if collectionName != 'settings'
+          && collectionName in [
             'meals', 'expenses', 'menus', 'activities', 'bills',
             'invoices', 'payments', 'rooms', 'notices', 'reports'
           ]
           && belongsToMess(messId)
           && canReadMessCollection(messId, collectionName);
-        allow create: if canWriteOrdinaryCollection(messId, collectionName)
+        allow create: if collectionName != 'settings'
+          && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow update: if canWriteOrdinaryCollection(messId, collectionName)
+        allow update: if collectionName != 'settings'
+          && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow delete: if canWriteOrdinaryCollection(messId, collectionName)
+        allow delete: if collectionName != 'settings'
+          && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
       }
 
