@@ -815,7 +815,7 @@ async function deletePayment(id){
   try{
     const { user, messId, profile } = await requireFundManager();
     const depositRef = doc(db, "deposits", id);
-    const auditId = crypto.randomUUID();
+    const auditId = `legacy-deposit-delete-${id}`;
     const auditRef = doc(db, "membershipAudit", auditId);
     await runTransaction(db, async(transaction)=>{
       const depositSnapshot = await transaction.get(depositRef);
