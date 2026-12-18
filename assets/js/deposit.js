@@ -623,116 +623,45 @@ deposit.amount || 0
 
 }
 
-depositTable.innerHTML +=
+const row = document.createElement("tr");
+const appendCell = (value) => {
+  const cell = document.createElement("td");
+  cell.textContent = String(value ?? "");
+  row.appendChild(cell);
+};
+appendCell(deposit.date);
+appendCell(deposit.member);
+appendCell(deposit.method || "Cash");
+appendCell(deposit.trxId || "-");
+appendCell(deposit.receiptNo || "-");
+appendCell(`${deposit.amount} ৳`);
 
-`
+const statusCell = document.createElement("td");
+const statusBadge = document.createElement("span");
+statusBadge.className = "badge bg-success";
+statusBadge.textContent = deposit.fundTransactionId
+  ? "Paid · Fund verified"
+  : (deposit.status || "Legacy / unverified");
+statusCell.appendChild(statusBadge);
+row.appendChild(statusCell);
 
-<tr>
-
-<td>
-
-${deposit.date}
-
-</td>
-
-<td>
-
-${deposit.member}
-
-</td>
-
-<td>
-
-${deposit.method || 'Cash'}
-
-</td>
-
-<td>
-
-${deposit.trxId || '-'}
-
-</td>
-
-<td>
-
-${deposit.receiptNo || '-'}
-
-</td>
-
-<td>
-
-${deposit.amount} ৳
-
-</td>
-
-<td>
-
-<span class="badge bg-success">
-
-${deposit.fundTransactionId ? 'Paid · Fund verified' : (deposit.status || 'Legacy / unverified')}
-
-</span>
-
-</td>
-
-<td>
-
-<button
-class="btn btn-primary btn-sm"
-onclick="viewReceipt('${deposit.receiptNo}')"
-title="Receipt">
-
-<i class="fas fa-file-invoice"></i>
-
-</button>
-
-<button
-class="btn btn-success btn-sm"
-onclick="printReceipt('${deposit.receiptNo}')"
-title="Print">
-
-<i class="fas fa-print"></i>
-
-</button>
-
-${
-
-userRole !== "viewer" && !deposit.fundTransactionId
-
-?
-
-`
-
-<button
-class="btn btn-warning btn-sm"
-onclick="editDeposit('${deposit.id}')"
-title="Edit">
-
-<i class="fas fa-edit"></i>
-
-</button>
-
-<button
-class="btn btn-danger btn-sm"
-onclick="deletePayment('${deposit.id}')"
-title="Delete">
-
-<i class="fas fa-trash"></i>
-
-</button>
-
-`
-
-:
-
-""
-
+const actionCell = document.createElement("td");
+const addAction = (label, className, handler) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", handler);
+  actionCell.appendChild(button);
+};
+addAction("Receipt", "btn btn-primary btn-sm", () => viewReceipt(deposit.receiptNo));
+addAction("Print", "btn btn-success btn-sm", () => printReceipt(deposit.receiptNo));
+if (userRole !== "viewer" && !deposit.fundTransactionId) {
+  addAction("Edit", "btn btn-warning btn-sm", () => editDeposit(deposit.id));
+  addAction("Delete", "btn btn-danger btn-sm", () => deletePayment(deposit.id));
 }
-
-</td>
-</tr>
-
-`;
+row.appendChild(actionCell);
+depositTable.appendChild(row);
 
 }
 
