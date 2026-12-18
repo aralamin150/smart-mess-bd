@@ -400,7 +400,7 @@ async function loadFund(){
       getDoc(doc(db, "settings", "mess_settings")),
       getDocs(collection(db, "deposits"))
     ]);
-    transactions = transactionSnapshot.docs.map((item)=>item.data());
+    transactions = transactionSnapshot.docs.map((item)=>({ ...item.data(), documentId:item.id }));
     reconciliations = reconciliationSnapshot.docs.map((item)=>item.data());
     const memberFilter = document.getElementById("fundFilterMember");
     const selectedMember = memberFilter.value;
@@ -412,7 +412,7 @@ async function loadFund(){
       memberFilter.value = selectedMember;
     }
     const ledgerSummary = summarizeFundLedger(transactions);
-    const deposits = depositSnapshot.docs.map((item)=>({ id:item.id, ...item.data() }));
+    const deposits = depositSnapshot.docs.map((item)=>({ ...item.data(), id:item.id }));
     const summary = validateFundDepositLinks(ledgerSummary, transactions, deposits);
     renderTransactions(summary);
     if(ledgerSummary.verified && !summary.verified){
