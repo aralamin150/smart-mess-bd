@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,7 @@ const scripts = [
   "language.js", "legacy-account-link.js", "loader.js", "login.js", "manager-registration.js",
   "meal-helpers.mjs", "meal-report.js", "meals.js", "member-dashboard-helpers.mjs",
   "member-dashboard.js", "member-invitation-helpers.mjs", "member-invite.js", "member-report.js",
-  "members.js", "menu.js", "notifications.js", "mess-register.js", "monthly-close-helpers.mjs",
+  "members.js", "menu.js", "notifications.js", "pwa-register.js", "mess-register.js", "monthly-close-helpers.mjs",
   "monthly-close-store.mjs", "monthly-close.js", "password-reset-helpers.mjs",
   "personal-expense-settings.js", "profit-loss.js", "receipt.js", "report-branding.js",
   "report-dashboard.js", "report-export.js", "report-helpers.mjs", "reports.js", "room-report.js",
@@ -26,7 +26,7 @@ const scripts = [
 ];
 
 const publicFiles = [
-  "index.html", "login.html", "forgot-password.html", "mess-register.html",
+  "index.html", "login.html", "offline.html", "manifest.webmanifest", "service-worker.js", "forgot-password.html", "mess-register.html",
   "member-invite.html", "dashboard.html", "admin-dashboard.html", "admin-activity.html", "admin-users.html", "subscription.html", "developer.html",
   "pages/bazar-duty/bazar-duty.html", "pages/deposits/deposit.html", "pages/expenses/expenses.html", "pages/meals/meals.html",
   "pages/members/dashboard.html", "pages/members/members.html", "pages/menu/menu.html",
@@ -61,4 +61,18 @@ for (const filename of publicFiles) {
   mkdirSync(dirname(output), { recursive: true });
   copyFileSync(join(root, filename), output);
 }
+
+// Inject PWA metadata and registration into every published HTML page.
+for (const filename of publicFiles.filter((name) => name.endsWith(".html"))) {
+  const output = join(destination, filename);
+  let html = readFileSync(output, "utf8");
+  if (!html.includes('rel="manifest"')) {
+    html = html.replace("</head>", '  <link rel="manifest" href="/manifest.webmanifest">\\n  <meta name="theme-color" content="#008f4c">\\n</head>');
+  }
+  if (!html.includes("/assets/js/pwa-register.js")) {
+    html = html.replace("</body>", '  <script src="/assets/js/pwa-register.js"></script>\\n</body>');
+  }
+  writeFileSync(output, html);
+}
+
 console.log(`Prepared ${publicFiles.length} runtime files in ${publicDirectory}.`);
