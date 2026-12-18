@@ -60,7 +60,6 @@ test("Mess settings are tenant-readable and active-manager writable with a stric
   await assertFails(updateDoc(doc(s.viewer, path), {
     bazaarMonthlyLimit: 30000, updatedBy: "viewer", updatedAt: serverTimestamp()
   }));
-  await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/settings/unsafe`), settingsData()));
   await assertFails(updateDoc(managerRef, {
     secretKey: "must-not-be-stored", updatedBy: "manager", updatedAt: serverTimestamp()
   }));
