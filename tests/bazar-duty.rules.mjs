@@ -41,17 +41,17 @@ test("weekly bazar duty is tenant-readable and manager-writable only", async () 
   const s = await setup();
   const ref = doc(s.manager, `messes/${s.messId}/bazarDutySchedules/weekly`);
   await assertSucceeds(setDoc(ref, {
-    assignments: assignments(), updatedBy: "manager", updatedAt: serverTimestamp()
+    assignments: assignments(), revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
   await assertSucceeds(getDoc(doc(s.member, `messes/${s.messId}/bazarDutySchedules/weekly`)));
   await assertFails(getDoc(doc(s.outsider, `messes/${s.messId}/bazarDutySchedules/weekly`)));
   await assertFails(setDoc(doc(s.member, `messes/${s.messId}/bazarDutySchedules/weekly`), {
-    assignments: assignments(), updatedBy: "member", updatedAt: serverTimestamp()
+    assignments: assignments(), revision: 1, updatedBy: "member", updatedAt: serverTimestamp()
   }));
   await assertFails(updateDoc(ref, { updatedBy: "member", updatedAt: serverTimestamp() }));
   const incomplete = assignments();
   delete incomplete.Saturday;
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/bazarDutySchedules/incomplete`), {
-    assignments: incomplete, updatedBy: "manager", updatedAt: serverTimestamp()
+    assignments: incomplete, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 });
