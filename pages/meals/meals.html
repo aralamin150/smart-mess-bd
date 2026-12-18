@@ -517,6 +517,13 @@ Verified food cost is unavailable. Purchases and expense categories are not cons
 <!-- FORM -->
 
 <div id="mealFeedback" class="d-none" role="status" aria-live="polite"></div>
+<section id="pendingMealPanel" class="card shadow-sm p-3 mb-3" hidden>
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <h3 class="h6 mb-0">Offline Meal Queue <span id="pendingMealCount" class="badge bg-warning text-dark">0</span></h3>
+    <button id="retryPendingMeals" type="button" class="btn btn-sm btn-outline-primary">Sync Again</button>
+  </div>
+  <div id="pendingMealList" aria-live="polite"></div>
+</section>
 <form id="mealForm" class="row g-4">
 
 <div class="col-md-6">
