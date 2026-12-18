@@ -2152,6 +2152,13 @@ service cloud.firestore {
         allow create: if isNewManagerSignup(messId);
       }
 
+      function validAssignedBazarMember(messId, memberId, memberName) {
+        let member = get(memberPath(messId, memberId)).data;
+        return memberId.size() <= 128
+          && member.name == memberName
+          && member.status in ['Active', 'active'];
+      }
+
       function validBazarDutyAssignment(messId, assignment) {
         return assignment.keys().hasOnly(['memberId', 'memberName'])
           && assignment.memberId is string
@@ -2159,10 +2166,7 @@ service cloud.firestore {
           && assignment.memberName.size() <= 100
           && (assignment.memberId == ''
             ? assignment.memberName == ''
-            : assignment.memberId.size() <= 128
-              && exists(memberPath(messId, assignment.memberId))
-              && get(memberPath(messId, assignment.memberId)).data.name == assignment.memberName
-              && get(memberPath(messId, assignment.memberId)).data.status in ['Active', 'active']);
+            : validAssignedBazarMember(messId, assignment.memberId, assignment.memberName));
       }
 
       match /bazarDutySchedules/{scheduleId} {
@@ -2191,27 +2195,6 @@ service cloud.firestore {
           && request.resource.data.assignments.Thursday is map
           && request.resource.data.assignments.Friday is map
           && request.resource.data.assignments.Saturday is map
-          && request.resource.data.assignments.Sunday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Monday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Tuesday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Wednesday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Thursday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Friday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Saturday.keys().hasOnly(['memberId', 'memberName'])
-          && request.resource.data.assignments.Sunday.memberId is string
-          && request.resource.data.assignments.Monday.memberId is string
-          && request.resource.data.assignments.Tuesday.memberId is string
-          && request.resource.data.assignments.Wednesday.memberId is string
-          && request.resource.data.assignments.Thursday.memberId is string
-          && request.resource.data.assignments.Friday.memberId is string
-          && request.resource.data.assignments.Saturday.memberId is string
-          && request.resource.data.assignments.Sunday.memberName is string
-          && request.resource.data.assignments.Monday.memberName is string
-          && request.resource.data.assignments.Tuesday.memberName is string
-          && request.resource.data.assignments.Wednesday.memberName is string
-          && request.resource.data.assignments.Thursday.memberName is string
-          && request.resource.data.assignments.Friday.memberName is string
-          && request.resource.data.assignments.Saturday.memberName is string
           && validBazarDutyAssignment(messId, request.resource.data.assignments.Sunday)
           && validBazarDutyAssignment(messId, request.resource.data.assignments.Monday)
           && validBazarDutyAssignment(messId, request.resource.data.assignments.Tuesday)
