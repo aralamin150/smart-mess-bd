@@ -541,7 +541,13 @@ saveBillBtn.addEventListener("click", async()=>{
   savingBill = true;
   saveBillBtn.disabled = true;
   try{
-    await requireMarketManager();
+    if (navigator.onLine) {
+      await requireMarketManager();
+    } else if (!canWriteMarket || !auth.currentUser?.emailVerified) {
+      throw new Error("Offline entry requires a previously verified Manager/Admin session.");
+    } else {
+      currentMessId();
+    }
     if(!bazaarItems.length) throw new Error("Add at least one item.");
     if(!expenseBy.value || expenseBy.selectedIndex < 1) throw new Error("Select a member.");
     const { date, billingMonth } = normalizeExpenseDate(
