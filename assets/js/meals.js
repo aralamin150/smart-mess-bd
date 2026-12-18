@@ -7,7 +7,8 @@ import {
     getDocs,
     getDocsFromServer,
     getDoc,
-    runTransaction
+    runTransaction,
+    currentMessId
 } from "../../firebase/tenant-data.js";
 import {
   calculateMonthlyMealSummary,
@@ -19,6 +20,7 @@ import {
   mealUnitsFromRecord,
   validateMealEntry
 } from "./meal-helpers.mjs";
+import { queueMealEntry, listPendingMealEntries, removePendingMealEntry, markPendingMealConflict } from "./offline-queue.js";
 
 // =====================================
 // Smart Mess BD ERP
@@ -137,6 +139,10 @@ const cancelMealEdit = document.getElementById('cancelMealEdit');
 const mealFeedback = document.getElementById('mealFeedback');
 const mealActionHeading = document.getElementById('mealActionHeading');
 const todayTotalMeals = document.getElementById('todayTotalMeals');
+const pendingMealPanel = document.getElementById('pendingMealPanel');
+const pendingMealCount = document.getElementById('pendingMealCount');
+const pendingMealList = document.getElementById('pendingMealList');
+const retryPendingMeals = document.getElementById('retryPendingMeals');
 
 function applyMealPermissions(){
   if(!mealForm || !mealActionHeading){
@@ -404,22 +410,38 @@ async function loadMembers(){
     return;
   }
 
+  membersReady = false;
+  if(saveMealButton){
+    saveMealButton.disabled = true;
+  }
   memberName.replaceChildren(new Option('Select Member', ''));
-  const querySnapshot = await getDocs(collection(db, 'members'));
-  querySnapshot.forEach((memberDoc)=>{
-    const member = memberDoc.data();
-    if(typeof member.name !== 'string' || !member.name.trim()){
-      return;
-    }
 
-    const option = new Option(member.name.trim(), memberDoc.id);
-    option.dataset.memberName = member.name.trim();
-    memberName.add(option);
-  });
+  // Always read the tenant member directory from the server. A cached/empty
+  // snapshot can otherwise leave the meal form without members after a
+  // tenant switch or a browser session restore.
+  const querySnapshot = await getDocsFromServer(collection(db, 'members'));
+  const members = querySnapshot.docs
+    .map((memberDoc)=>({id: memberDoc.id, ...memberDoc.data()}))
+    .filter((member)=>typeof member.name === 'string' && member.name.trim())
+    .sort((left, right)=>left.name.trim().localeCompare(right.name.trim()));
+
+  for(const member of members){
+    const name = member.name.trim();
+    memberName.add(new Option(name, member.id));
+    memberName.options[memberName.options.length - 1].dataset.memberName = name;
+  }
+
   membersReady = memberName.options.length > 1;
-  saveMealButton.disabled = !membersReady;
+  if(saveMealButton){
+    saveMealButton.disabled = !membersReady;
+  }
   if(!membersReady){
-    showMealFeedback('Add a member before entering meals.', 'warning');
+    showMealFeedback(
+      'No members were returned for this Mess. Check the selected Mess and member access.',
+      'warning'
+    );
+  }else{
+    showMealFeedback('');
   }
 }
 
@@ -480,6 +502,21 @@ if(mealForm){
         updatedAt: timestamp,
         revision: editingMealRevision + 1
       };
+      if (!navigator.onLine && !wasEditing) {
+        validateMealEntry(mealEntry, loadedMealRecords);
+        const currentUser = auth.currentUser;
+        if (!currentUser?.uid) throw new Error("Sign in before queuing an offline Meal Entry.");
+        await queueMealEntry({
+          messId: currentMessId(),
+          uid: currentUser.uid,
+          targetId,
+          data: mealData
+        });
+        showMealFeedback("Meal Entry এই ডিভাইসে রাখা হয়েছে। ইন্টারনেট ফিরলে Sync হবে।", "warning");
+        resetMealForm();
+        await refreshPendingMealPanel();
+        return;
+      }
       const currentMealsSnapshot = await getDocsFromServer(collection(db, 'meals'));
       const currentMeals = currentMealsSnapshot.docs.map((mealDoc)=>({
         ...mealDoc.data(),
@@ -883,6 +920,125 @@ if(summaryMonth){
   summaryMonth.addEventListener('change', ()=>renderMonthlySummary());
 }
 
+
+async function refreshPendingMealPanel() {
+  if (!pendingMealPanel || !pendingMealList) return;
+  const user = auth.currentUser;
+  const messId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
+  if (!user?.uid || !messId) return;
+  try {
+    const pending = await listPendingMealEntries(messId, user.uid);
+    pendingMealPanel.hidden = pending.length === 0;
+    if (pendingMealCount) pendingMealCount.textContent = String(pending.length);
+    pendingMealList.replaceChildren();
+    for (const entry of pending) {
+      const row = document.createElement("div");
+      row.className = "d-flex justify-content-between align-items-start gap-2 border-top py-2";
+      const details = document.createElement("div");
+      const heading = document.createElement("strong");
+      heading.textContent = (entry.data.member || "Member") + " • " + (entry.data.date || "Date unavailable");
+      const state = document.createElement("p");
+      state.className = "small mb-0";
+      state.textContent = entry.status === "conflict"
+        ? "যাচাই প্রয়োজন: " + (entry.lastError || "Conflict")
+        : "Sync-এর অপেক্ষায়";
+      details.append(heading, state);
+      const discard = document.createElement("button");
+      discard.type = "button";
+      discard.className = "btn btn-sm btn-outline-danger";
+      discard.textContent = "Discard";
+      discard.addEventListener("click", async () => {
+        if (!confirm("এই Pending Meal Entry বাতিল করবেন?")) return;
+        await removePendingMealEntry(entry.operationId);
+        await refreshPendingMealPanel();
+      });
+      row.append(details, discard);
+      pendingMealList.append(row);
+    }
+  } catch (error) {
+    console.error("Pending Meal Queue display failed:", error);
+  }
+}
+
+let syncingPendingMeals = false;
+
+function sameQueuedMeal(existing, queued) {
+  return Object.entries(queued).every(([key, value]) =>
+    JSON.stringify(existing[key]) === JSON.stringify(value)
+  );
+}
+
+async function syncPendingMealEntries() {
+  const user = auth.currentUser;
+  const messId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
+  if (syncingPendingMeals || !navigator.onLine || !canManageMeals || !user?.uid || !messId) return;
+  syncingPendingMeals = true;
+  let changed = false;
+  try {
+    const pending = await listPendingMealEntries(messId, user.uid);
+    for (const entry of pending) {
+      if (entry.status === "conflict") continue;
+      if (auth.currentUser?.uid !== user.uid) break;
+      try {
+        const serverSnapshot = await getDocsFromServer(collection(db, "meals"));
+        const records = serverSnapshot.docs.map(item => ({id:item.id, ...item.data()}));
+        const existing = records.find(item => item.id === entry.targetId);
+        if (existing) {
+          if (sameQueuedMeal(existing, entry.data)) {
+            await removePendingMealEntry(entry.operationId);
+            changed = true;
+          } else {
+            await markPendingMealConflict(entry.operationId, "এই সদস্য ও তারিখের Meal Entry সার্ভারে আগে থেকেই আছে। যাচাই প্রয়োজন।");
+          }
+          continue;
+        }
+        validateMealEntry(entry.data, records);
+        const targetRef = doc(db, "meals", entry.targetId);
+        await runTransaction(db, async transaction => {
+          const live = await transaction.get(targetRef);
+          if (live.exists()) {
+            if (sameQueuedMeal(live.data(), entry.data)) return;
+            throw new Error("OFFLINE_CONFLICT: A different Meal Entry already uses this record ID.");
+          }
+          transaction.set(targetRef, entry.data);
+        });
+        await removePendingMealEntry(entry.operationId);
+        changed = true;
+      } catch (error) {
+        const conflict = error.code === "permission-denied"
+          || /duplicate|already exists|OFFLINE_CONFLICT|invalid meal/i.test(error.message || "");
+        if (conflict) {
+          await markPendingMealConflict(entry.operationId, error.message);
+        } else {
+          console.warn("Meal remains queued for a later retry:", error);
+          break;
+        }
+      }
+    }
+    const remaining = await listPendingMealEntries(messId, user.uid);
+    const conflicts = remaining.filter(item => item.status === "conflict").length;
+    const waiting = remaining.length - conflicts;
+    if (remaining.length) {
+      showMealFeedback(remaining.length + "টি Offline Meal Entry অপেক্ষায় আছে; " + conflicts + "টি যাচাই প্রয়োজন। " + (waiting ? "Sync আবার চেষ্টা হবে।" : ""), "warning");
+    } else if (changed) {
+      showMealFeedback("সব Offline Meal Entry সফলভাবে Sync হয়েছে।", "success");
+    }
+    await refreshPendingMealPanel();
+    if (changed) await loadMeals();
+  } catch (error) {
+    console.error("Pending Meal Sync failed:", error);
+  } finally {
+    syncingPendingMeals = false;
+  }
+}
+
+window.addEventListener("online", syncPendingMealEntries);
+window.addEventListener("pageshow", () => { if (navigator.onLine) void syncPendingMealEntries(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && navigator.onLine) void syncPendingMealEntries();
+});
+if (retryPendingMeals) retryPendingMeals.addEventListener("click", syncPendingMealEntries);
+
 async function initializeMeals(){
   try{
     const user = await authReady();
@@ -906,6 +1062,8 @@ async function initializeMeals(){
     await loadMeals();
     if(canManageMeals){
       await loadMembers();
+      await refreshPendingMealPanel();
+      await syncPendingMealEntries();
     }
   }catch(error){
     applyMealPermissions();

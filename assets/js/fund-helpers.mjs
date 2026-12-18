@@ -372,6 +372,42 @@ export function summarizeFundLedger(transactions){
   };
 }
 
+export function validateFundDepositLinks(ledgerSummary, transactions, deposits){
+  if(!ledgerSummary?.verified) return ledgerSummary;
+  if(!Array.isArray(transactions) || !Array.isArray(deposits)){
+    throw new Error("Fund deposit reconciliation requires transaction and deposit lists.");
+  }
+  if(transactions.some((item)=>item?.documentId && item.documentId !== item.transactionId)){
+    return { ...ledgerSummary, verified:false, reason:"deposit_link_mismatch", balanceCents:null };
+  }
+  const memberTransactions = new Map(
+    transactions.filter((item)=>item?.type === "member_deposit")
+      .map((item)=>[item.transactionId, item])
+  );
+  const matched = new Set();
+  for(const deposit of deposits){
+    if(!deposit?.fundTransactionId) continue; // Legacy deposits are not Fund inflows.
+    const linked = memberTransactions.get(deposit.fundTransactionId);
+    if(!linked ||
+      deposit.id !== linked.transactionId ||
+      linked.relatedRecordId !== deposit.id ||
+      deposit.fundTransactionId !== linked.transactionId ||
+      deposit.messId !== linked.messId ||
+      deposit.memberId !== linked.memberId ||
+      deposit.member !== linked.memberName ||
+      deposit.amountCents !== linked.amountCents ||
+      deposit.trxId !== linked.reference ||
+      deposit.status !== "PAID"){
+      return { ...ledgerSummary, verified:false, reason:"deposit_link_mismatch", balanceCents:null };
+    }
+    matched.add(linked.transactionId);
+  }
+  if(matched.size !== memberTransactions.size){
+    return { ...ledgerSummary, verified:false, reason:"deposit_link_mismatch", balanceCents:null };
+  }
+  return ledgerSummary;
+}
+
 export function calculateReconciliation(ledgerSummary, physicalBalanceCents){
   if(!ledgerSummary?.verified || !Number.isSafeInteger(physicalBalanceCents) ||
     physicalBalanceCents < 0){
@@ -460,4 +496,17 @@ export function formatFundMoney(cents){
     throw new Error("Invalid Fund amount.");
   }
   return `${(cents / 100).toFixed(2)} ৳`;
+}
+
+export function reverseLegacyDepositAdvance(currentBalanceCents, depositAmountCents){
+  if(
+    !Number.isSafeInteger(currentBalanceCents) || currentBalanceCents < 0 ||
+    !Number.isSafeInteger(depositAmountCents) || depositAmountCents <= 0
+  ){
+    throw new Error("Legacy deposit/member advance amounts are invalid.");
+  }
+  if(currentBalanceCents < depositAmountCents){
+    throw new Error("Member advance is lower than this deposit. Reconcile the member ledger before editing or deleting it.");
+  }
+  return currentBalanceCents - depositAmountCents;
 }

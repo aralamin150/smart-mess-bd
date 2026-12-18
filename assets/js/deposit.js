@@ -19,9 +19,11 @@ import {
   makeFundTransactionId,
   normalizeFundReference,
   parseFundAmountToCents,
+  reverseLegacyDepositAdvance,
   validateFundDepositMember
 } from "./fund-helpers.mjs";
 import { normalizeExpenseDate } from "./expense-helpers.mjs";
+import { publishMessNotification, makeNotificationSourceId } from "./notifications.js";
 
 // ==========================
 // USER ROLE
@@ -186,8 +188,8 @@ db,
 );
 
 depositMembers = snapshot.docs.map((item)=>({
-  id:item.id,
-  ...item.data()
+  ...item.data(),
+  id:item.id
 }));
 depositMembers.forEach((member)=>{
     const option = document.createElement("option");
@@ -258,8 +260,10 @@ if(depositForm){
 
       if(editDepositId){
         const reference = trxId.value.trim();
-        const { messId } = await requireFundManager();
+        const { user, messId, profile } = await requireFundManager();
         const depositRef = doc(db, "deposits", editDepositId);
+        const auditId = crypto.randomUUID();
+        const auditRef = doc(db, "membershipAudit", auditId);
         const existing = editedDeposit;
         const oldMember = resolveLegacyMember(existing);
         if(!oldMember) throw new Error("The original member record could not be resolved.");
@@ -310,7 +314,7 @@ if(depositForm){
             String(oldBalanceSnapshot.data().advance || 0),
             { allowZero:true }
           );
-          const nextOldBalance = Math.max(0, oldBalanceCents - oldCents);
+          const nextOldBalance = reverseLegacyDepositAdvance(oldBalanceCents, oldCents);
           const nextNewBalance = oldMember.id === newMember.id
             ? nextOldBalance + amountCents
             : parseFundAmountToCents(
@@ -324,7 +328,31 @@ if(depositForm){
             transaction.update(oldMemberRef, { advance:nextOldBalance / 100 });
           }
           transaction.update(newMemberRef, { advance:nextNewBalance / 100 });
-          transaction.update(depositRef, newDeposit);
+          transaction.update(depositRef, { ...newDeposit, lastAuditId:auditId });
+          transaction.set(auditRef, {
+            recordType:"fund",
+            messId,
+            actorUid:user.uid,
+            actorRole:profile.role,
+            recordId:editDepositId,
+            action:"legacy_deposit_edited",
+            before:{
+              member:live.member || "", memberId:live.memberId || null,
+              amountCents:oldCents, method:live.method || "Cash",
+              trxId:live.trxId || "", note:live.note || "",
+              date:live.date || "", month:live.month || "",
+              billingMonth:live.billingMonth || null
+            },
+            after:{
+              member:newMember.name, memberId:newMember.id,
+              amountCents, method:newDeposit.method,
+              trxId:newDeposit.trxId, note:newDeposit.note,
+              date:newDeposit.date, month:newDeposit.month,
+              billingMonth:newDeposit.billingMonth || null
+            },
+            reason:"Manager edited a legacy deposit; member advance adjusted atomically. No Fund transaction was created.",
+            createdAt:serverTimestamp()
+          });
         });
         editDepositId = null;
         editedDeposit = null;
@@ -445,6 +473,16 @@ if(depositForm){
           advance:nextAdvanceCents / 100
         });
       });
+      if (memberSnapshot.authUid) {
+        await publishMessNotification({
+          recipientUid: memberSnapshot.authUid,
+          type: "fund_deposit",
+          priority: "normal",
+          title: "মেস ফান্ডে জমা নিশ্চিত হয়েছে",
+          message: `${member.name} এর নামে ${(amountCents / 100).toFixed(2)} টাকা জমা রেকর্ড হয়েছে।`,
+          sourceId: makeNotificationSourceId("deposit", transactionId)
+        }).catch(error => console.error("Deposit notification failed after committed transaction:", error));
+      }
       depositForm.reset();
       depositDate.value = new Date().toISOString().split("T")[0];
       document.getElementById("depositActualConfirmation").hidden = false;
@@ -532,10 +570,9 @@ snapshot.forEach(
 
 payments.push({
 
-id:
-item.id,
+...item.data(),
 
-...item.data()
+id:item.id
 
 });
 
@@ -613,116 +650,45 @@ deposit.amount || 0
 
 }
 
-depositTable.innerHTML +=
+const row = document.createElement("tr");
+const appendCell = (value) => {
+  const cell = document.createElement("td");
+  cell.textContent = String(value ?? "");
+  row.appendChild(cell);
+};
+appendCell(deposit.date);
+appendCell(deposit.member);
+appendCell(deposit.method || "Cash");
+appendCell(deposit.trxId || "-");
+appendCell(deposit.receiptNo || "-");
+appendCell(`${deposit.amount} ৳`);
 
-`
+const statusCell = document.createElement("td");
+const statusBadge = document.createElement("span");
+statusBadge.className = "badge bg-success";
+statusBadge.textContent = deposit.fundTransactionId
+  ? "Paid · Fund verified"
+  : (deposit.status || "Legacy / unverified");
+statusCell.appendChild(statusBadge);
+row.appendChild(statusCell);
 
-<tr>
-
-<td>
-
-${deposit.date}
-
-</td>
-
-<td>
-
-${deposit.member}
-
-</td>
-
-<td>
-
-${deposit.method || 'Cash'}
-
-</td>
-
-<td>
-
-${deposit.trxId || '-'}
-
-</td>
-
-<td>
-
-${deposit.receiptNo || '-'}
-
-</td>
-
-<td>
-
-${deposit.amount} ৳
-
-</td>
-
-<td>
-
-<span class="badge bg-success">
-
-${deposit.fundTransactionId ? 'Paid · Fund verified' : (deposit.status || 'Legacy / unverified')}
-
-</span>
-
-</td>
-
-<td>
-
-<button
-class="btn btn-primary btn-sm"
-onclick="viewReceipt('${deposit.receiptNo}')"
-title="Receipt">
-
-<i class="fas fa-file-invoice"></i>
-
-</button>
-
-<button
-class="btn btn-success btn-sm"
-onclick="printReceipt('${deposit.receiptNo}')"
-title="Print">
-
-<i class="fas fa-print"></i>
-
-</button>
-
-${
-
-userRole !== "viewer" && !deposit.fundTransactionId
-
-?
-
-`
-
-<button
-class="btn btn-warning btn-sm"
-onclick="editDeposit('${deposit.id}')"
-title="Edit">
-
-<i class="fas fa-edit"></i>
-
-</button>
-
-<button
-class="btn btn-danger btn-sm"
-onclick="deletePayment('${deposit.id}')"
-title="Delete">
-
-<i class="fas fa-trash"></i>
-
-</button>
-
-`
-
-:
-
-""
-
+const actionCell = document.createElement("td");
+const addAction = (label, className, handler) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = label;
+  button.addEventListener("click", handler);
+  actionCell.appendChild(button);
+};
+addAction("Receipt", "btn btn-primary btn-sm", () => viewReceipt(deposit.receiptNo));
+addAction("Print", "btn btn-success btn-sm", () => printReceipt(deposit.receiptNo));
+if (userRole !== "viewer" && !deposit.fundTransactionId) {
+  addAction("Edit", "btn btn-warning btn-sm", () => editDeposit(deposit.id));
+  addAction("Delete", "btn btn-danger btn-sm", () => deletePayment(deposit.id));
 }
-
-</td>
-</tr>
-
-`;
+row.appendChild(actionCell);
+depositTable.appendChild(row);
 
 }
 
@@ -847,8 +813,10 @@ async function deletePayment(id){
   if(depositBusy) return;
   if(!confirm("Delete this legacy deposit? Fund-linked deposits cannot be deleted.")) return;
   try{
-    await requireFundManager();
+    const { user, messId, profile } = await requireFundManager();
     const depositRef = doc(db, "deposits", id);
+    const auditId = `legacy-deposit-delete-${id}`;
+    const auditRef = doc(db, "membershipAudit", auditId);
     await runTransaction(db, async(transaction)=>{
       const depositSnapshot = await transaction.get(depositRef);
       if(!depositSnapshot.exists()) throw new Error("Deposit record not found.");
@@ -870,9 +838,27 @@ async function deletePayment(id){
         { allowZero:true }
       );
       transaction.update(memberRef, {
-        advance:Math.max(0, balanceCents - amountCents) / 100
+        advance:reverseLegacyDepositAdvance(balanceCents, amountCents) / 100
       });
       transaction.delete(depositRef);
+      transaction.set(auditRef, {
+        recordType:"fund",
+        messId,
+        actorUid:user.uid,
+        actorRole:profile.role,
+        recordId:id,
+        action:"legacy_deposit_deleted",
+        before:{
+          member:deposit.member || "", memberId:deposit.memberId || null,
+          amountCents, method:deposit.method || "Cash",
+          trxId:deposit.trxId || "", note:deposit.note || "",
+          date:deposit.date || "", month:deposit.month || "",
+          billingMonth:deposit.billingMonth || null
+        },
+        after:null,
+        reason:"Manager deleted a legacy deposit; member advance reversed atomically. No Fund transaction was changed.",
+        createdAt:serverTimestamp()
+      });
     });
     alert("Legacy deposit deleted. No Fund transaction was changed.");
     if(editDepositId === id){

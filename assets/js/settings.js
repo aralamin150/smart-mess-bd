@@ -10,7 +10,7 @@ const languageSelect = document.getElementById("languageSelect");
 const inputs = [
   "messName", "adminName", "contactNumber", "email", "address", "logo",
   "currency", "buaSalary", "bazaarAlertEnabled", "bazaarMonthlyLimit",
-  "fundLowAlertEnabled", "fundLowBalanceLimit"
+  "fundLowAlertEnabled", "fundLowBalanceLimit", "notifyBazarDuty", "notifyBazarExpense", "notifyFundAlerts", "notifyMealReminder", "notifyMonthlyClose", "notifySystem"
 ];
 
 function showStatus(message, kind = "info"){
@@ -46,6 +46,7 @@ function applySettings(data = {}){
   document.getElementById("bazaarMonthlyLimit").value = data.bazaarMonthlyLimit ?? 20000;
   document.getElementById("fundLowAlertEnabled").checked = data.fundLowAlertEnabled === true;
   document.getElementById("fundLowBalanceLimit").value = data.fundLowBalanceLimit ?? 1000;
+  for(const id of ["notifyBazarDuty","notifyBazarExpense","notifyFundAlerts","notifyMealReminder","notifyMonthlyClose","notifySystem"]){ document.getElementById(id).checked = data[id] !== false; }
 }
 
 async function initialize(user){
@@ -114,6 +115,12 @@ form.addEventListener("submit", async(event)=>{
       bazaarMonthlyLimit,
       fundLowAlertEnabled,
       fundLowBalanceLimit,
+      notifyBazarDuty:document.getElementById("notifyBazarDuty").checked,
+      notifyBazarExpense:document.getElementById("notifyBazarExpense").checked,
+      notifyFundAlerts:document.getElementById("notifyFundAlerts").checked,
+      notifyMealReminder:document.getElementById("notifyMealReminder").checked,
+      notifyMonthlyClose:document.getElementById("notifyMonthlyClose").checked,
+      notifySystem:document.getElementById("notifySystem").checked,
       updatedBy:user.uid,
       updatedAt:serverTimestamp()
     };

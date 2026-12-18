@@ -23,6 +23,7 @@ import {
   summarizeFundLedger
 } from "./fund-helpers.mjs";
 import { runTenantTransaction } from "./tenant-transaction.mjs";
+import { publishMessNotification, makeNotificationSourceId } from "./notifications.js";
 
 const panel = document.getElementById("fundManagementPanel");
 const statusBox = document.getElementById("fundStatus");
@@ -391,14 +392,15 @@ function amountFromLegacyExpense(amount){
 async function loadFund(){
   try{
     const [transactionSnapshot, reconciliationSnapshot, expenseSnapshot,
-      personalSnapshot, settingsSnapshot] = await Promise.all([
+      personalSnapshot, settingsSnapshot, depositSnapshot] = await Promise.all([
       getDocs(collection(db, "fundTransactions")),
       getDocs(collection(db, "fundReconciliations")),
       getDocs(collection(db, "expenses")),
       getDocs(collection(db, "personalExpenses")),
-      getDoc(doc(db, "settings", "mess_settings"))
+      getDoc(doc(db, "settings", "mess_settings")),
+      getDocs(collection(db, "deposits"))
     ]);
-    transactions = transactionSnapshot.docs.map((item)=>item.data());
+    transactions = transactionSnapshot.docs.map((item)=>({ ...item.data(), documentId:item.id }));
     reconciliations = reconciliationSnapshot.docs.map((item)=>item.data());
     const memberFilter = document.getElementById("fundFilterMember");
     const selectedMember = memberFilter.value;
@@ -409,8 +411,13 @@ async function loadFund(){
     if([...memberFilter.options].some((option)=>option.value === selectedMember)){
       memberFilter.value = selectedMember;
     }
-    const summary = summarizeFundLedger(transactions);
+    const ledgerSummary = summarizeFundLedger(transactions);
+    const deposits = depositSnapshot.docs.map((item)=>({ ...item.data(), id:item.id }));
+    const summary = validateFundDepositLinks(ledgerSummary, transactions, deposits);
     renderTransactions(summary);
+    if(ledgerSummary.verified && !summary.verified){
+      showStatus("Fund ledger verification failed: a member-deposit transaction and its deposit record do not match. Cash balance and reconciliation are unavailable until reviewed.", true);
+    }
     const fundAlert = document.getElementById("fundLowBalanceAlert");
     const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
     if(preferences.fundLowAlertEnabled === true){
@@ -424,6 +431,22 @@ async function loadFund(){
       }else if(summary.balanceCents <= thresholdCents){
         fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents)} is at or below the ${formatFundMoney(thresholdCents)} threshold.`;
         fundAlert.hidden = false;
+        const latest = transactions.slice().sort((left, right)=>
+          String(right.date).localeCompare(String(left.date)) ||
+          String(right.transactionId).localeCompare(String(left.transactionId))
+        )[0];
+        if (latest && auth.currentUser?.uid) {
+          const eventKey = makeNotificationSourceId("low", latest.transactionId);
+          void publishMessNotification({
+            recipientUid: auth.currentUser.uid,
+            type: "fund_low",
+            priority: summary.balanceCents < 0 ? "critical" : "high",
+            title: summary.balanceCents < 0 ? "মেস ফান্ড ঋণাত্মক" : "মেস ফান্ড কমে গেছে",
+            message: "যাচাইকৃত Fund Balance " + formatFundMoney(summary.balanceCents) +
+              "; নির্ধারিত সীমা " + formatFundMoney(thresholdCents) + "।",
+            sourceId: eventKey
+          }).catch(error => console.error("Low Fund notification failed:", error));
+        }
       }else{
         fundAlert.hidden = true;
         fundAlert.textContent = "";
@@ -614,7 +637,13 @@ async function saveReconciliation(event){
       if(await transaction.get(reconciliationRef)){
         throw new Error("This reconciliation reference has already been used.");
       }
-      const ledgerSummary = summarizeFundLedger(await transaction.getCollectionData("fundTransactions"));
+      const ledgerTransactions = await transaction.getCollectionData("fundTransactions");
+      const ledgerDeposits = await transaction.getCollectionData("deposits");
+      const ledgerSummary = validateFundDepositLinks(
+        summarizeFundLedger(ledgerTransactions),
+        ledgerTransactions,
+        ledgerDeposits.map((deposit)=>({ ...deposit, id:deposit.fundTransactionId || null }))
+      );
       const result = calculateReconciliation(ledgerSummary, physicalBalanceCents);
       const adjustmentId = result.adjustmentType
         ? makeFundTransactionId(result.adjustmentType, reconciliationId)

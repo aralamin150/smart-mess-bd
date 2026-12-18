@@ -8,8 +8,11 @@ getDocs,
 doc,
 runTransaction,
 serverTimestamp,
+setDoc,
 currentMessId
 } from "../../firebase/tenant-data.js";
+
+import { getRestorePreflightIssues, getRestoreIdentityIssues } from "./backup-restore-safety.mjs";
 
 /* ============================================================================
    BACKUP FORMAT SPECIFICATION
@@ -99,18 +102,18 @@ try{
     "rooms", "notices", "reports"
   ];
 
-  // Download each supported collection (tenant-scoped)
+  // Download each supported collection from the selected tenant path only.
   for(const colName of supportedCollections){
     const snap =
       await getDocs(
-        collection(db, colName)
+        collection(db, "messes", messId, colName)
       );
 
     backupData.collections[colName] = [];
     snap.forEach((d)=>{
       backupData.collections[colName].push({
-        id:d.id,
-        ...d.data()
+        ...d.data(),
+        id:d.id
       });
     });
   }
@@ -130,40 +133,20 @@ try{
     backupData.collections[colName] = [];
     snap.forEach((d)=>{
       backupData.collections[colName].push({
-        id:d.id,
-        ...d.data()
+        ...d.data(),
+        id:d.id
       });
     });
   }
 
-  // Download settings (global, not tenant-scoped)
-  const settingsSnap =
-    await getDocs(
-      collection(db, "settings")
-    );
+  backupData.metadata.recordCount = Object.fromEntries(
+    Object.entries(backupData.collections).map(([name, records])=>[name, records.length])
+  );
 
-  backupData.collections.settings = [];
-  settingsSnap.forEach((d)=>{
-    backupData.collections.settings.push({
-      id:d.id,
-      ...d.data()
-    });
-  });
-
-  // Download users (tenant-scoped)
-  const usersSnap =
-    await getDocs(
-      collection(db, "users")
-    );
-
-  backupData.collections.users = [];
-  usersSnap.forEach((d)=>{
-    backupData.collections.users.push({
-      id:d.id,
-      ...d.data()
-    });
-  });
-
+  // Settings were already exported by the supported collection allowlist above.
+  // User profiles are intentionally excluded: they contain account/role data and
+  // are not part of the tenant restore schema.
+  
   /* DOWNLOAD JSON */
 
   const blob =
@@ -257,14 +240,12 @@ function expenseAuditSnapshot(record){
 }
 
 // Check if a record ID already exists in the target collection
-async function recordExists(collectionName, recordId, messId){
-  try{
-    const ref = doc(db, "messes", messId, collectionName, recordId);
-    const snap = await getDoc(ref);
-    return snap.exists();
-  }catch{
-    return false;
-  }
+async function recordExists(collectionName, recordId, messId = currentMessId()){
+  // Tenant-scoped lookup. Permission/network errors must abort restore, not look absent.
+  if(typeof messId !== "string" || !messId.trim()) throw new Error("A valid tenant is required for restore.");
+  const ref = doc(db, "messes", messId, collectionName, recordId);
+  const snap = await getDoc(ref);
+  return snap.exists();
 }
 
 // Validate that member references exist in the current tenant
@@ -278,7 +259,7 @@ async function validateMemberReferences(memberIds, messId){
       continue;
     }
 
-    const ref = doc(db, "members", memberId);
+    const ref = doc(db, "messes", messId, "members", memberId);
     const snap = await getDoc(ref);
     if(snap.exists() && snap.data().messId === messId){
       validIds.add(memberId);
@@ -309,7 +290,7 @@ async function validateDepositReferences(deposits, messId){
 
     // Check member exists
     if(deposit.memberId){
-      const memberRef = doc(db, "members", deposit.memberId);
+      const memberRef = doc(db, "messes", messId, "members", deposit.memberId);
       const memberSnap = await getDoc(memberRef);
       if(!memberSnap.exists() || memberSnap.data().messId !== messId){
         issues.push({
@@ -388,23 +369,35 @@ async function validateBackup(data, messId){
     return validationReport;
   }
 
-  // Validate tenant ID in metadata matches current mess
-  if(data.metadata && data.metadata.tenantId && data.metadata.tenantId !== messId){
-    validationReport.isValid = false;
-    validationReport.issues.push(
-      `Tenant mismatch: backup tenant "${data.metadata.tenantId}" does not match current mess "${messId}"
-`
-    );
+  // If present, record counts must match the actual backup payload.
+  if(data.metadata?.recordCount !== undefined){
+    if(!data.metadata.recordCount || typeof data.metadata.recordCount !== "object" || Array.isArray(data.metadata.recordCount)){
+      validationReport.isValid = false;
+      validationReport.issues.push("Backup recordCount metadata is invalid.");
+    }else{
+      for(const [name, count] of Object.entries(data.metadata.recordCount)){
+        const actual = data.collections[name];
+        if(!Array.isArray(actual) || !Number.isSafeInteger(count) || count < 0 || count !== actual.length){
+          validationReport.isValid = false;
+          validationReport.issues.push(`Backup record count mismatch for ${name}; restore stopped before writing.`);
+        }
+      }
+    }
   }
 
-  // Validate schema version
-  if(data.metadata && data.metadata.schemaVersion){
-    const supportedVersions = ["2.7.1-P09"];
-    if(!supportedVersions.includes(data.metadata.schemaVersion)){
-      validationReport.issues.push(
-        `Backup schema version "${data.metadata.schemaVersion}" may not be fully compatible. Supported: ${supportedVersions.join(", ")}`
-      );
-    }
+  // Fail closed before any writes when the backup contains records whose
+  // Firestore rules require an atomic audit-linked restore workflow.
+  const restoreBlockers = getRestorePreflightIssues(data.collections);
+  if(restoreBlockers.length){
+    validationReport.isValid = false;
+    validationReport.issues.push(...restoreBlockers);
+  }
+
+  // Identity is mandatory: never import a backup with missing or foreign tenant metadata.
+  const identityIssues = getRestoreIdentityIssues(data.metadata, messId);
+  if(identityIssues.length){
+    validationReport.isValid = false;
+    validationReport.issues.push(...identityIssues);
   }
 
   // Validate and count each collection
@@ -486,13 +479,10 @@ async function validateBackup(data, messId){
     deposits: depCount
   };
 
-  // Cross-check: deposits with fundTransactionId should have related transactions
-  if(ftCount > 0 && depCount > 0){
-    // Basic check - no deep cross-validation to avoid performance issues
-    validationReport.issues.push(
-      `Note: ${ftCount} fund transactions and ${depCount} deposits detected. ` +
-      `During restore, deposits with linked fund transactions will be preserved (not replayed).`
-    );
+  // Validation findings are fatal. Never start writes from a backup that
+  // contains malformed records, tenant mismatches or invalid financial values.
+  if(validationReport.issues.length > 0){
+    validationReport.isValid = false;
   }
 
   return validationReport;
@@ -520,6 +510,20 @@ async function safeRestoreBackup(){
 
       if(!messId){
         throw new Error("No mess is selected for this account.");
+      }
+      if(!auth.currentUser || auth.currentUser.emailVerified !== true){
+        throw new Error("A verified Manager/Admin account is required to restore a backup.");
+      }
+      const profileSnapshot = await getDoc(doc(db, "users", auth.currentUser.uid));
+      const actorProfile = profileSnapshot.exists() ? profileSnapshot.data() : null;
+      const allowedStatus = actorProfile?.status === undefined || ["active", "Active"].includes(actorProfile.status);
+      const allowedSubscription = actorProfile?.subscriptionStatus === undefined || ["active", "trial", "paid"].includes(actorProfile.subscriptionStatus);
+      const expiry = actorProfile?.subscriptionExpiresAt;
+      const expiryMs = expiry && typeof expiry.toDate === "function" ? expiry.toDate().getTime() : null;
+      const validExpiry = expiry === undefined || (expiryMs !== null && expiryMs >= Date.now());
+      if(!actorProfile || actorProfile.messId !== messId || !["admin", "manager"].includes(actorProfile.role)
+        || !allowedStatus || !allowedSubscription || !validExpiry){
+        throw new Error("Only an active, eligible Manager/Admin in the selected mess can restore backups.");
       }
 
       // Step 1: Validate backup
@@ -592,7 +596,7 @@ async function safeRestoreBackup(){
           continue;
         }
 
-        const memberRef = doc(db, "members", item.id);
+        const memberRef = doc(db, "messes", messId, "members", item.id);
         const memberData = {};
 
         const memberFields = [
@@ -642,7 +646,7 @@ async function safeRestoreBackup(){
             continue;
           }
 
-          const expenseRef = doc(db, "expenses", item.id);
+          const expenseRef = doc(db, "messes", messId, "expenses", item.id);
           const expenseData = {
             expenseType: item.expenseType,
             title: item.title || "Fixed Expense",
@@ -691,7 +695,7 @@ async function safeRestoreBackup(){
 
         // Verify member exists
         if(item.memberId){
-          const memberRef = doc(db, "members", item.memberId);
+          const memberRef = doc(db, "messes", messId, "members", item.memberId);
           const memberSnap = await getDoc(memberRef);
           if(!memberSnap.exists() || memberSnap.data().messId !== messId){
             skipReasons.push(`personalExpenses: ${item.id} references member ${item.memberId} not found in tenant, skipped`);
@@ -703,7 +707,7 @@ async function safeRestoreBackup(){
         // Verify setting is enabled (personal expense module must be enabled)
         if(item.paymentSource !== "member_personal_money"){
           // Only check setting for non-personal-payment sources
-          const settingRef = doc(db, "moduleSettings", "personalExpense");
+          const settingRef = doc(db, "messes", messId, "moduleSettings", "personalExpense");
           const settingSnap = await getDoc(settingRef);
           if(settingSnap.exists() && settingSnap.data().enabled !== true){
             skipReasons.push(`personalExpenses: ${item.id} - personal expense module disabled, skipped`);
@@ -712,7 +716,7 @@ async function safeRestoreBackup(){
           }
         }
 
-        const personalRef = doc(db, "personalExpenses", item.id);
+        const personalRef = doc(db, "messes", messId, "personalExpenses", item.id);
         const personalData = {
           ...item,
           messId: messId,
@@ -788,14 +792,14 @@ async function safeRestoreBackup(){
       for(const item of (data.collections.settings || [])){
         if(!item || !item.id) continue;
 
-        const exists = await recordExists("settings", item.id, "");
+        const exists = await recordExists("settings", item.id, messId);
         if(exists){
           skipReasons.push(`settings: ${item.id} already exists, skipped`);
           skippedCount++;
           continue;
         }
 
-        const settingRef = doc(db, "settings", item.id);
+        const settingRef = doc(db, "messes", messId, "settings", item.id);
         await setDoc(settingRef, item, { merge: true });
         restoredCount++;
       }
@@ -896,7 +900,7 @@ async function safeRestoreBackup(){
         }
 
         // Only restore if it's a new audit record (not overwriting existing)
-        const auditRef = doc(db, "membershipAudit", item.id);
+        const auditRef = doc(db, "messes", messId, "membershipAudit", item.id);
         await setDoc(auditRef, {
           ...item,
           messId: messId,

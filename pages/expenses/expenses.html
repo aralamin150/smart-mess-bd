@@ -333,6 +333,13 @@ Fixed Bills:
 <!-- Bazaar Bill Entry -->
 
 <div id="bazaarBudgetAlert" class="alert alert-warning" role="status" hidden></div>
+<section id="pendingBazaarPanel" class="card shadow-sm p-3 mb-3" hidden>
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+    <h3 class="h6 mb-0">Offline Bazar Queue <span id="pendingBazaarCount" class="badge bg-warning text-dark">0</span></h3>
+    <button id="retryPendingBazaar" type="button" class="btn btn-sm btn-outline-primary">Sync Again</button>
+  </div>
+  <div id="pendingBazaarList" aria-live="polite"></div>
+</section>
 
 <form id="expenseForm" class="row g-3">
 
@@ -810,6 +817,7 @@ src="../../assets/js/expenses.js"></script>
 
 <script src="../../assets/js/sidebar.js"></script>
 <script src="../../assets/js/display-controls.js"></script>
+<script src="/assets/js/pwa-register.js" defer></script>
 </body>
 
 </html>
