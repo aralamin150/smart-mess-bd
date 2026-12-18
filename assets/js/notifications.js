@@ -12,6 +12,7 @@ import {
   updateDoc,
   writeBatch,
   doc,
+  tenantDoc,
   where
 } from "../../firebase/tenant-data.js";
 
@@ -140,6 +141,24 @@ export async function publishMessNotification({
   if (typeof sourceId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(sourceId)) {
     throw new Error("A stable sourceId is required for duplicate prevention.");
   }
+  const actorProfile = await getDoc(doc(db, "users", auth.currentUser.uid));
+  if(!actorProfile.exists()) throw new Error("The notification actor profile could not be verified.");
+  const actorMessId = actorProfile.data().messId;
+  if(typeof actorMessId !== "string" || !actorMessId.trim()) throw new Error("The notification actor Mess could not be verified.");
+  const settingsSnapshot = await getDoc(tenantDoc(db, actorMessId, "settings", "mess_settings"));
+  const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+  const preferenceKey = ({
+    bazar_duty: "notifyBazarDuty",
+    bazar_expense: "notifyBazarExpense",
+    fund_low: "notifyFundAlerts",
+    fund_due: "notifyFundAlerts",
+    fund_deposit: "notifyFundAlerts",
+    meal_reminder: "notifyMealReminder",
+    monthly_close: "notifyMonthlyClose",
+    sync_status: "notifySystem",
+    system: "notifySystem"
+  })[type];
+  if(preferenceKey && preferences[preferenceKey] === false) return null;
   const notificationId = `${type}_${recipientUid}_${sourceId}`;
   const reference = doc(db, "notifications", notificationId);
   const existing = await getDoc(reference);

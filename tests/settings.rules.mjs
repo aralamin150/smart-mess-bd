@@ -41,6 +41,8 @@ function settingsData() {
     address: "Tangail", logo: "", currency: "৳",
     buaSalary: 600, bazaarAlertEnabled: true, bazaarMonthlyLimit: 20000,
     fundLowAlertEnabled: true, fundLowBalanceLimit: 1000,
+    notifyBazarDuty: true, notifyBazarExpense: true, notifyFundAlerts: true,
+    notifyMealReminder: true, notifyMonthlyClose: true, notifySystem: true,
     updatedBy: "manager", updatedAt: serverTimestamp()
   };
 }

@@ -2157,7 +2157,9 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly([
             'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
             'currency', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
-            'fundLowAlertEnabled', 'fundLowBalanceLimit', 'updatedBy', 'updatedAt'
+            'fundLowAlertEnabled', 'fundLowBalanceLimit', 'notifyBazarDuty', 'notifyBazarExpense',
+            'notifyFundAlerts', 'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+            'updatedBy', 'updatedAt'
           ])
           && request.resource.data.messName is string
           && request.resource.data.messName.size() >= 2
@@ -2184,6 +2186,12 @@ service cloud.firestore {
           && request.resource.data.fundLowBalanceLimit is number
           && request.resource.data.fundLowBalanceLimit >= 0
           && request.resource.data.fundLowBalanceLimit <= 100000000
+          && request.resource.data.notifyBazarDuty is bool
+          && request.resource.data.notifyBazarExpense is bool
+          && request.resource.data.notifyFundAlerts is bool
+          && request.resource.data.notifyMealReminder is bool
+          && request.resource.data.notifyMonthlyClose is bool
+          && request.resource.data.notifySystem is bool
           && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.updatedAt == request.time;
       }
