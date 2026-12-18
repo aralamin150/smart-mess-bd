@@ -2417,10 +2417,17 @@ service cloud.firestore {
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
-          && !request.resource.data.keys().hasAny(['fundTransactionId']);
+          && !request.resource.data.keys().hasAny(['fundTransactionId'])
+          && request.resource.data.lastAuditId is string
+          && fundAuditMatches(
+            messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
+          );
         allow delete: if canManageMess(messId)
           && accountingPeriodIsOpen(messId, resource.data)
-          && !resource.data.keys().hasAny(['fundTransactionId']);
+          && !resource.data.keys().hasAny(['fundTransactionId'])
+          && fundAuditMatches(
+            messId, 'legacy-deposit-delete-' + depositId, depositId, 'legacy_deposit_deleted'
+          );
       }
 
       match /subscriptionPlans/{planId} {
