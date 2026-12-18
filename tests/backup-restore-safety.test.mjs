@@ -34,3 +34,20 @@ test("blocks fixed expenses that require paired audit and allocation writes", ()
 test("rejects malformed collections input", () => {
   assert.deepEqual(getRestorePreflightIssues([]), ["Invalid backup collections structure."]);
 });
+
+test("blocks non-array collection payloads before restore starts", () => {
+  const issues = getRestorePreflightIssues({
+    members: { id: "m1" },
+    meals: "unexpected"
+  });
+  assert.equal(issues.length, 2);
+  assert.ok(issues.every(issue => issue.includes("expected an array")));
+});
+
+test("blocks null and array entries inside collection records", () => {
+  const issues = getRestorePreflightIssues({
+    members: [{ id: "m1" }, null, ["not", "a", "record"]]
+  });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0], /every record must be an object/);
+});
