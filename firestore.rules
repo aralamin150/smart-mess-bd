@@ -2156,7 +2156,9 @@ service cloud.firestore {
         allow read: if belongsToMess(messId);
         allow create, update: if canManageMess(messId)
           && scheduleId == 'weekly'
-          && request.resource.data.keys().hasOnly(['assignments', 'updatedBy', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['assignments', 'revision', 'updatedBy', 'updatedAt'])
+          && request.resource.data.revision is int
+          && request.resource.data.revision >= 1
           && request.resource.data.assignments is map
           && request.resource.data.assignments.keys().hasOnly([
             'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
