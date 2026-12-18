@@ -2152,6 +2152,51 @@ service cloud.firestore {
         allow create: if isNewManagerSignup(messId);
       }
 
+      match /bazarDutySchedules/{scheduleId} {
+        allow read: if belongsToMess(messId);
+        allow create, update: if canManageMess(messId)
+          && scheduleId == 'weekly'
+          && request.resource.data.keys().hasOnly(['assignments', 'updatedBy', 'updatedAt'])
+          && request.resource.data.assignments is map
+          && request.resource.data.assignments.keys().hasOnly([
+            'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
+          ])
+          && request.resource.data.assignments.keys().hasAll([
+            'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
+          ])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.assignments.Sunday is map
+          && request.resource.data.assignments.Monday is map
+          && request.resource.data.assignments.Tuesday is map
+          && request.resource.data.assignments.Wednesday is map
+          && request.resource.data.assignments.Thursday is map
+          && request.resource.data.assignments.Friday is map
+          && request.resource.data.assignments.Saturday is map
+          && request.resource.data.assignments.Sunday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Monday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Tuesday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Wednesday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Thursday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Friday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Saturday.keys().hasOnly(['memberId', 'memberName'])
+          && request.resource.data.assignments.Sunday.memberId is string
+          && request.resource.data.assignments.Monday.memberId is string
+          && request.resource.data.assignments.Tuesday.memberId is string
+          && request.resource.data.assignments.Wednesday.memberId is string
+          && request.resource.data.assignments.Thursday.memberId is string
+          && request.resource.data.assignments.Friday.memberId is string
+          && request.resource.data.assignments.Saturday.memberId is string
+          && request.resource.data.assignments.Sunday.memberName is string
+          && request.resource.data.assignments.Monday.memberName is string
+          && request.resource.data.assignments.Tuesday.memberName is string
+          && request.resource.data.assignments.Wednesday.memberName is string
+          && request.resource.data.assignments.Thursday.memberName is string
+          && request.resource.data.assignments.Friday.memberName is string
+          && request.resource.data.assignments.Saturday.memberName is string;
+        allow delete: if false;
+      }
+
       match /{collectionName}/{document=**} {
         allow read: if collectionName in [
             'meals', 'expenses', 'menus', 'activities', 'settings', 'bills',
