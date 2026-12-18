@@ -1,13 +1,14 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  addDoc,
   collection,
+  getDoc,
   getDocs,
   limit,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   doc,
   where
@@ -114,11 +115,26 @@ export async function publishMessNotification({
   if (!["critical", "high", "normal", "info"].includes(priority)) throw new Error("Unsupported priority.");
   if (typeof title !== "string" || !title.trim() || title.length > 120) throw new Error("A valid title is required.");
   if (typeof message !== "string" || !message.trim() || message.length > 500) throw new Error("A valid message is required.");
-  return addDoc(collection(db, "notifications"), {
+  if (typeof sourceId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(sourceId)) {
+    throw new Error("A stable sourceId is required for duplicate prevention.");
+  }
+  const notificationId = `${type}_${recipientUid}_${sourceId}`;
+  const reference = doc(db, "notifications", notificationId);
+  const existing = await getDoc(reference);
+  if (existing.exists()) return reference;
+  const payload = {
     recipientUid, actorUid: auth.currentUser.uid, type, priority,
     title: title.trim(), message: message.trim(), sourceId,
     readAt: null, readBy: null, createdAt: serverTimestamp()
-  });
+  };
+  try {
+    await setDoc(reference, payload);
+  } catch (error) {
+    // Concurrent retries may race to create the same deterministic ID.
+    const afterRace = await getDoc(reference);
+    if (!afterRace.exists()) throw error;
+  }
+  return reference;
 }
 
 if (refreshButton) refreshButton.addEventListener("click", loadNotifications);
