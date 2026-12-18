@@ -1033,6 +1033,10 @@ async function syncPendingMealEntries() {
 }
 
 window.addEventListener("online", syncPendingMealEntries);
+window.addEventListener("pageshow", () => { if (navigator.onLine) void syncPendingMealEntries(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && navigator.onLine) void syncPendingMealEntries();
+});
 if (retryPendingMeals) retryPendingMeals.addEventListener("click", syncPendingMealEntries);
 
 async function initializeMeals(){
