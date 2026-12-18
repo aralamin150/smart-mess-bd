@@ -112,8 +112,8 @@ try{
     backupData.collections[colName] = [];
     snap.forEach((d)=>{
       backupData.collections[colName].push({
-        id:d.id,
-        ...d.data()
+        ...d.data(),
+        id:d.id
       });
     });
   }
@@ -138,6 +138,10 @@ try{
       });
     });
   }
+
+  backupData.metadata.recordCount = Object.fromEntries(
+    Object.entries(backupData.collections).map(([name, records])=>[name, records.length])
+  );
 
   // Settings were already exported by the supported collection allowlist above.
   // User profiles are intentionally excluded: they contain account/role data and
@@ -363,6 +367,22 @@ async function validateBackup(data, messId){
     validationReport.isValid = false;
     validationReport.issues.push("Invalid backup format: missing collections");
     return validationReport;
+  }
+
+  // If present, record counts must match the actual backup payload.
+  if(data.metadata?.recordCount !== undefined){
+    if(!data.metadata.recordCount || typeof data.metadata.recordCount !== "object" || Array.isArray(data.metadata.recordCount)){
+      validationReport.isValid = false;
+      validationReport.issues.push("Backup recordCount metadata is invalid.");
+    }else{
+      for(const [name, count] of Object.entries(data.metadata.recordCount)){
+        const actual = data.collections[name];
+        if(!Array.isArray(actual) || !Number.isSafeInteger(count) || count < 0 || count !== actual.length){
+          validationReport.isValid = false;
+          validationReport.issues.push(`Backup record count mismatch for ${name}; restore stopped before writing.`);
+        }
+      }
+    }
   }
 
   // Fail closed before any writes when the backup contains records whose
