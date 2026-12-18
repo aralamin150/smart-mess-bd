@@ -16,13 +16,30 @@ export function getRestorePreflightIssues(collections = {}) {
   }
 
   const issues = [];
+  const supported = new Set([
+    "members", "meals", "expenses", "deposits", "menus", "activities",
+    "settings", "bills", "invoices", "payments", "rooms", "notices",
+    "reports", "personalExpenses", "moduleSettings", "membershipAudit",
+    "fundTransactions", "fundReconciliations"
+  ]);
   for (const [name, records] of Object.entries(collections)) {
+    if (!supported.has(name)) {
+      issues.push(`Unsupported backup collection "${name}"; restore stopped before writing.`);
+      continue;
+    }
     if (!Array.isArray(records)) {
       issues.push(`Invalid backup collection "${name}": expected an array; restore stopped before writing.`);
       continue;
     }
     if (records.some(record => !record || typeof record !== "object" || Array.isArray(record))) {
       issues.push(`Invalid backup collection "${name}": every record must be an object; restore stopped before writing.`);
+      continue;
+    }
+    const ids = records.map(record => record.id);
+    if (ids.some(id => typeof id !== "string" || !id.trim())) {
+      issues.push(`Invalid backup collection "${name}": every record needs a non-empty string ID; restore stopped before writing.`);
+    } else if (new Set(ids).size !== ids.length) {
+      issues.push(`Invalid backup collection "${name}": duplicate record IDs found; restore stopped before writing.`);
     }
   }
 
