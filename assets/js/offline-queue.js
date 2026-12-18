@@ -37,7 +37,7 @@ export async function queueMealEntry({ messId, uid, targetId, data }) {
   if (![messId, uid, targetId].every(value => typeof value === "string" && value.trim())) {
     throw new Error("Offline meal entry needs a verified Mess, user and record ID.");
   }
-  const operationId = messId + ":" + uid + ":" + targetId;
+  const operationId = JSON.stringify([messId, uid, targetId]);
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
