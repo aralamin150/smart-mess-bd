@@ -1,4 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
+import { summarizeFundLedger, validateFundDepositLinks } from "./fund-helpers.mjs";
+import { moneyToCents, sumMoneyInCents } from "./report-helpers.mjs";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
 
@@ -101,6 +103,32 @@ onAuthStateChanged(auth, async(user)=>{
     adminUser = user; tenantId = profile.messId;
     const [members, meals, expenses, funds, deposits, audits, paymentRecords] = await Promise.all([readCollection("members"),readCollection("meals"),readCollection("expenses"),readCollection("fundTransactions"),readCollection("deposits"),readCollection("membershipAudit"),readCollection("subscriptionPayments")]);
     const rows = [["Members",members,(value)=>value.filter((item)=>!item.status||!["inactive","disabled"].includes(String(item.status).toLowerCase())).length],["Meals this month",meals,(value)=>value.filter((item)=>String(item.date||"").startsWith(month)).length],["Active expenses",expenses,(value)=>value.filter((item)=>String(item.status||"active").toLowerCase()!=="void").length],["Fund transactions",funds,(value)=>value.length],["Deposits",deposits,(value)=>value.length]];
+    const financialAlert = document.getElementById("financialIntegrityAlert");
+    const fundSummary = Array.isArray(funds) && Array.isArray(deposits)
+      ? validateFundDepositLinks(
+          summarizeFundLedger(funds.map((item)=>({...item, documentId:item.id}))),
+          funds.map((item)=>({...item, documentId:item.id})),
+          deposits
+        )
+      : { verified:false, reason:"source_unavailable" };
+    const moneyText = (cents)=>Number.isSafeInteger(cents) ? `${(cents/100).toFixed(2)} ৳` : "Unavailable";
+    const monthlyExpenseRows = Array.isArray(expenses)
+      ? expenses.filter((item)=>String(item.status||"active").toLowerCase()!=="void" && String(item.date||"").startsWith(month))
+      : null;
+    let monthlyExpenseCents = null;
+    try {
+      if(monthlyExpenseRows) monthlyExpenseCents = sumMoneyInCents(monthlyExpenseRows.map((item)=>item.amount),monthlyExpenseRows.map((item)=>`Expense ${item.id} amount`));
+    } catch { monthlyExpenseCents = null; }
+    setText("financialFundBalance",fundSummary.verified?moneyText(fundSummary.balanceCents):"Unavailable");
+    setText("financialFundInflow",fundSummary.verified?moneyText(fundSummary.inflowsCents):"Unavailable");
+    setText("financialFundOutflow",fundSummary.verified?moneyText(fundSummary.outflowsCents):"Unavailable");
+    setText("financialMonthExpenses",moneyText(monthlyExpenseCents));
+    setText("financialFundStatus",fundSummary.verified?"Ledger and deposit links verified":`Not verified: ${fundSummary.reason||"unknown"}`);
+    financialAlert.className = `small mt-3 ${fundSummary.verified?"text-success":"text-warning"}`;
+    financialAlert.textContent = fundSummary.verified
+      ? "Fund ledger checks passed, including tenant, transaction identity and member-deposit links. This is a ledger figure, not a physical cash count."
+      : "Fund balance is hidden because ledger integrity could not be verified. Review Fund reconciliation before relying on balances.";
+
     setText("metricMembers",Array.isArray(members)?rows[0][2](members):"Unavailable"); setText("metricMeals",Array.isArray(meals)?rows[1][2](meals):"Unavailable"); setText("metricExpenses",Array.isArray(expenses)?rows[2][2](expenses):"Unavailable"); setText("metricFund",Array.isArray(funds)?funds.length:"Unavailable"); setText("metricDeposits",Array.isArray(deposits)?deposits.length:"Unavailable"); setText("metricPending",Array.isArray(paymentRecords)?paymentRecords.filter((item)=>item.status==="pending").length:"Unavailable"); setText("metricAudit",Array.isArray(audits)?audits.length:"Unavailable"); const availableSources=[members,meals,expenses,funds,deposits,audits,paymentRecords].filter(Array.isArray).length; setText("metricSources",`${availableSources}/7`); setText("adminGreeting",`${profile.username||profile.name||user.email} · ${profile.messId}`);
     const attention=[];
     if(!Array.isArray(members)||!Array.isArray(meals)||!Array.isArray(expenses)||!Array.isArray(funds)||!Array.isArray(deposits)||!Array.isArray(audits)) attention.push("Some tenant collections could not be read. Check access and data health before making financial decisions.");
