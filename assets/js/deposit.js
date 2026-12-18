@@ -22,6 +22,7 @@ import {
   validateFundDepositMember
 } from "./fund-helpers.mjs";
 import { normalizeExpenseDate } from "./expense-helpers.mjs";
+import { publishMessNotification } from "./notifications.js";
 
 // ==========================
 // USER ROLE
@@ -445,6 +446,16 @@ if(depositForm){
           advance:nextAdvanceCents / 100
         });
       });
+      if (memberSnapshot.authUid) {
+        await publishMessNotification({
+          recipientUid: memberSnapshot.authUid,
+          type: "fund_deposit",
+          priority: "normal",
+          title: "মেস ফান্ডে জমা নিশ্চিত হয়েছে",
+          message: `${member.name} এর নামে ${(amountCents / 100).toFixed(2)} টাকা জমা রেকর্ড হয়েছে।`,
+          sourceId: `d_${transactionId}`
+        }).catch(error => console.error("Deposit notification failed after committed transaction:", error));
+      }
       depositForm.reset();
       depositDate.value = new Date().toISOString().split("T")[0];
       document.getElementById("depositActualConfirmation").hidden = false;
