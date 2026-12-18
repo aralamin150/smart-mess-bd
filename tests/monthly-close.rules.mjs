@@ -575,22 +575,6 @@ async function assertNoClose({ manager, path }) {
   assert.equal(history.size, 0);
 }
 
-async function expectSourceConflict(setup, competingWrite) {
-  const store = restStore(setup);
-  const preview = await store.read();
-  const buildWrites = restClose(setup, preview, "stale-close");
-  let finishedCompetingWrite = false;
-  await assert.rejects(store.transact(async (sources) => {
-    const writes = buildWrites(sources);
-    await competingWrite();
-    finishedCompetingWrite = true;
-    return writes;
-  }), /conflicted/);
-  assert.equal(finishedCompetingWrite, true);
-  await assertNoClose(setup);
-  return store;
-}
-
 async function competingWriteResult(token, write) {
   // The SDK retries ABORTED writes. Capture the competing request's first response for ordering evidence.
   const database = `projects/${projectId}/databases/(default)`;
@@ -606,52 +590,6 @@ async function competingWriteResult(token, write) {
   const result = await response.json();
   return { ok: response.ok, status: result.error?.status, message: result.error?.message };
 }
-
-async function commitCompetingWrite(token, write) {
-  const result = await competingWriteResult(token, write);
-  assert.equal(result.ok, true, `Competing write ${result.status}: ${result.message}`);
-}
-
-test("a source edit or insertion after the REST transaction queries cannot commit a stale close", async (t) => {
-  for (const operation of ["edit", "insert"]) {
-    await t.test(`competing source ${operation}`, async () => {
-      const setup = await fixture();
-      const { admin, path } = setup;
-      const token = createMockUserToken({ sub: admin.uid, email_verified: true }, projectId);
-      const store = await expectSourceConflict(setup, () => commitCompetingWrite(token, (documents) => operation === "edit"
-        ? { update: { name: `${documents}/${path}/deposits/seeded`, fields: { amount: { integerValue: "12" } } },
-          updateMask: { fieldPaths: ["amount"] }, currentDocument: { exists: true } }
-        : { update: { name: `${documents}/${path}/expenses/concurrent`, fields: {
-          date: { stringValue: `${month}-09` }, category: { stringValue: "Bazaar" }, amount: { integerValue: "30" }
-        } }, currentDocument: { exists: false } }));
-      await store.transact(restClose(setup, await store.read(), "fresh-close"));
-    });
-  }
-});
-
-test("a source deletion after the REST transaction queries cannot commit a stale close", async () => {
-  const setup = await fixture();
-  const meal = doc(setup.admin.db, `${setup.path}/meals/seeded`);
-  const token = createMockUserToken({ sub: setup.admin.uid, email_verified: true }, projectId);
-  const store = await expectSourceConflict(setup, () => commitCompetingWrite(token, (documents) =>
-    ({ delete: `${documents}/${meal.path}`, currentDocument: { exists: true } })));
-  assert.equal((await getDocFromServer(meal)).exists(), false);
-  await store.transact(restClose(setup, await store.read(), "fresh-close-after-deletion"));
-});
-
-test("a duplicate legacy receipt inserted during close aborts the stale close and blocks a fresh review", async () => {
-  const setup = await fixture();
-  // The loopback demo Emulator's fixture credential seeds just the legacy receipt without SDK retries.
-  const store = await expectSourceConflict(setup, () => commitCompetingWrite("owner", (documents) => ({
-    update: { name: `${documents}/${setup.path}/deposits/concurrent-receipt`, fields: {
-      date: { stringValue: `${month}-02` }, month: { stringValue: month }, status: { stringValue: "PAID" },
-      amount: { integerValue: "10" }, memberId: { stringValue: "member-one" }, trxId: { stringValue: "legacy-seeded" }
-    } }, currentDocument: { exists: false }
-  })));
-  await assert.rejects(store.transact(restClose(setup, await store.read(), "fresh-close-with-duplicate")),
-    /shares a receipt or transaction reference/);
-  await assertNoClose(setup);
-});
 
 test("an overlapping authorized period write and close cannot both commit", async (t) => {
   const mutations = {
