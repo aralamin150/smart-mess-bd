@@ -260,8 +260,10 @@ if(depositForm){
 
       if(editDepositId){
         const reference = trxId.value.trim();
-        const { messId } = await requireFundManager();
+        const { user, messId, profile } = await requireFundManager();
         const depositRef = doc(db, "deposits", editDepositId);
+        const auditId = crypto.randomUUID();
+        const auditRef = doc(db, "membershipAudit", auditId);
         const existing = editedDeposit;
         const oldMember = resolveLegacyMember(existing);
         if(!oldMember) throw new Error("The original member record could not be resolved.");
@@ -326,7 +328,31 @@ if(depositForm){
             transaction.update(oldMemberRef, { advance:nextOldBalance / 100 });
           }
           transaction.update(newMemberRef, { advance:nextNewBalance / 100 });
-          transaction.update(depositRef, newDeposit);
+          transaction.update(depositRef, { ...newDeposit, lastAuditId:auditId });
+          transaction.create(auditRef, {
+            recordType:"fund",
+            messId,
+            actorUid:user.uid,
+            actorRole:profile.role,
+            recordId:editDepositId,
+            action:"legacy_deposit_edited",
+            before:{
+              member:live.member || "", memberId:live.memberId || null,
+              amountCents:oldCents, method:live.method || "Cash",
+              trxId:live.trxId || "", note:live.note || "",
+              date:live.date || "", month:live.month || "",
+              billingMonth:live.billingMonth || null
+            },
+            after:{
+              member:newMember.name, memberId:newMember.id,
+              amountCents, method:newDeposit.method,
+              trxId:newDeposit.trxId, note:newDeposit.note,
+              date:newDeposit.date, month:newDeposit.month,
+              billingMonth:newDeposit.billingMonth || null
+            },
+            reason:"Manager edited a legacy deposit; member advance adjusted atomically. No Fund transaction was created.",
+            createdAt:serverTimestamp()
+          });
         });
         editDepositId = null;
         editedDeposit = null;
@@ -787,8 +813,10 @@ async function deletePayment(id){
   if(depositBusy) return;
   if(!confirm("Delete this legacy deposit? Fund-linked deposits cannot be deleted.")) return;
   try{
-    await requireFundManager();
+    const { user, messId, profile } = await requireFundManager();
     const depositRef = doc(db, "deposits", id);
+    const auditId = crypto.randomUUID();
+    const auditRef = doc(db, "membershipAudit", auditId);
     await runTransaction(db, async(transaction)=>{
       const depositSnapshot = await transaction.get(depositRef);
       if(!depositSnapshot.exists()) throw new Error("Deposit record not found.");
@@ -813,6 +841,24 @@ async function deletePayment(id){
         advance:reverseLegacyDepositAdvance(balanceCents, amountCents) / 100
       });
       transaction.delete(depositRef);
+      transaction.create(auditRef, {
+        recordType:"fund",
+        messId,
+        actorUid:user.uid,
+        actorRole:profile.role,
+        recordId:id,
+        action:"legacy_deposit_deleted",
+        before:{
+          member:deposit.member || "", memberId:deposit.memberId || null,
+          amountCents, method:deposit.method || "Cash",
+          trxId:deposit.trxId || "", note:deposit.note || "",
+          date:deposit.date || "", month:deposit.month || "",
+          billingMonth:deposit.billingMonth || null
+        },
+        after:null,
+        reason:"Manager deleted a legacy deposit; member advance reversed atomically. No Fund transaction was changed.",
+        createdAt:serverTimestamp()
+      });
     });
     alert("Legacy deposit deleted. No Fund transaction was changed.");
     if(editDepositId === id){
