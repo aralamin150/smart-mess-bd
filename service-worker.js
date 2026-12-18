@@ -1,4 +1,10 @@
-const CACHE_NAME = "smart-mess-shell-v1";
+const CACHE_NAME = "smart-mess-shell-v2";
+const FIREBASE_CDN = "https://www.gstatic.com/firebasejs/10.12.2/";
+const EXTERNAL_RUNTIME_HOSTS = new Set([
+  "www.gstatic.com",
+  "cdn.jsdelivr.net",
+  "cdnjs.cloudflare.com"
+]);
 const SHELL = [
   "/",
   "/index.html",
@@ -8,6 +14,7 @@ const SHELL = [
   "/pages/meals/meals.html",
   "/pages/expenses/expenses.html",
   "/pages/bazar-duty/bazar-duty.html",
+  "/pages/settings/backup.html",
   "/firebase/firebase-config.js",
   "/firebase/tenant-data.js",
   "/assets/js/meals.js",
@@ -17,25 +24,34 @@ const SHELL = [
   "/assets/js/offline-queue.js",
   "/assets/js/bazar-duty.js",
   "/assets/js/notifications.js",
+  "/assets/js/pwa-register.js",
   "/assets/css/style.css",
   "/assets/css/darkmode.css",
   "/assets/css/responsive.css",
-  "/assets/js/pwa-register.js",
   "/assets/images/logo.png"
 ];
 
+async function cacheSuccessfulResponse(cache, request, response) {
+  if (response && (response.ok || response.type === "opaque")) {
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
 self.addEventListener("install", event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(SHELL))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    // Install only after the complete same-origin app shell is available.
+    await cache.addAll(SHELL);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith("smart-mess-") && key !== CACHE_NAME)
+    await Promise.all(keys
+      .filter(key => key.startsWith("smart-mess-") && key !== CACHE_NAME)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
@@ -43,41 +59,53 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   const request = event.request;
-  const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.method !== "GET") return;
 
-  if (request.mode === "navigate") {
+  const url = new URL(request.url);
+  const sameOrigin = url.origin === self.location.origin;
+  const approvedExternal = EXTERNAL_RUNTIME_HOSTS.has(url.hostname)
+    && (
+      (url.hostname === "www.gstatic.com" && url.href.startsWith(FIREBASE_CDN))
+      || (url.hostname === "cdn.jsdelivr.net" && url.pathname.startsWith("/npm/bootstrap@5.3.3/"))
+      || (url.hostname === "cdnjs.cloudflare.com" && url.pathname.startsWith("/ajax/libs/font-awesome/6.5.2/"))
+    );
+
+  // Cache the pinned third-party runtime only after it has been fetched online.
+  // Never cache arbitrary cross-origin requests or user/account API responses.
+  if (!sameOrigin && !approvedExternal) return;
+
+  if (request.mode === "navigate" && sameOrigin) {
     event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
       try {
         const response = await fetch(request);
-        if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(request, response.clone());
-        }
+        if (response.ok) await cacheSuccessfulResponse(cache, request, response);
         return response;
       } catch {
-        return (await caches.match(request))
-          || (await caches.match("/offline.html"))
+        return (await cache.match(request))
+          || (await cache.match(new URL(request.url).pathname))
+          || (await cache.match("/offline.html"))
           || Response.error();
       }
     })());
     return;
   }
 
-  if (["style", "script", "image", "font"].includes(request.destination)) {
-    event.respondWith((async () => {
-      const cached = await caches.match(request);
-      if (cached) return cached;
-      try {
-        const response = await fetch(request);
-        if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(request, response.clone());
-        }
-        return response;
-      } catch {
-        return Response.error();
-      }
-    })());
-  }
+  const isStaticAsset = sameOrigin
+    ? ["style", "script", "image", "font"].includes(request.destination)
+    : approvedExternal;
+
+  if (!isStaticAsset) return;
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    try {
+      const response = await fetch(request);
+      return await cacheSuccessfulResponse(cache, request, response);
+    } catch {
+      return Response.error();
+    }
+  })());
 });
