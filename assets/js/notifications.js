@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
   doc,
   where
 } from "../../firebase/tenant-data.js";
@@ -17,6 +18,8 @@ import {
 const list = document.getElementById("notificationList");
 const count = document.getElementById("notificationCount");
 const refreshButton = document.getElementById("refreshNotifications");
+const markAllButton = document.getElementById("markAllNotificationsRead");
+let latestNotifications = [];
 let loading = false;
 
 const labels = {
@@ -39,6 +42,7 @@ function element(tag, className, value) {
 }
 
 function render(items) {
+  latestNotifications = items;
   if (!list) return;
   list.replaceChildren();
   const unread = items.filter(item => !item.readAt).length;
@@ -138,6 +142,24 @@ export async function publishMessNotification({
 }
 
 if (refreshButton) refreshButton.addEventListener("click", loadNotifications);
+if (markAllButton) markAllButton.addEventListener("click", async () => {
+  if (!auth.currentUser || !latestNotifications.some(item => !item.readAt)) return;
+  markAllButton.disabled = true;
+  try {
+    const batch = writeBatch(db);
+    for (const item of latestNotifications) {
+      if (!item.readAt && item.id) batch.update(doc(db, "notifications", item.id), {
+        readAt: serverTimestamp(), readBy: auth.currentUser.uid
+      });
+    }
+    await batch.commit();
+    await loadNotifications();
+  } catch (error) {
+    console.error("Mark all notifications read failed:", error);
+  } finally {
+    markAllButton.disabled = false;
+  }
+});
 onAuthStateChanged(auth, user => {
   if (user) loadNotifications();
   else if (list) render([]);
