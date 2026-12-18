@@ -3,6 +3,7 @@ import {
   collection, doc, getDoc, getDocs, serverTimestamp, setDoc
 } from "../../firebase/tenant-data.js";
 import { canManageExpenses } from "./expense-helpers.mjs";
+import { publishMessNotification } from "./notifications.js";
 
 const days = [
   ["Sunday", "রবিবার"], ["Monday", "সোমবার"], ["Tuesday", "মঙ্গলবার"],
@@ -19,6 +20,7 @@ let members = [];
 let assignments = {};
 let manager = false;
 let saving = false;
+let scheduleRevision = 0;
 
 function showStatus(message, kind = "info") {
   if (!status) return;
@@ -98,7 +100,11 @@ async function initialize() {
       .map(m => ({...m, name:m.name.trim()}))
       .sort((a,b)=>a.name.localeCompare(b.name));
     }
-    if (scheduleSnapshot.exists()) assignments = scheduleSnapshot.data().assignments || {};
+    if (scheduleSnapshot.exists()) {
+      const stored = scheduleSnapshot.data();
+      assignments = stored.assignments || {};
+      scheduleRevision = Number.isSafeInteger(stored.revision) ? stored.revision : 0;
+    }
     renderDashboard();
     if (form) form.hidden = !manager;
     renderForm();
@@ -113,6 +119,7 @@ if (save) save.addEventListener("click", async () => {
   saving = true;
   save.disabled = true;
   try {
+    const previousAssignments = { ...assignments };
     const clean = {};
     for (const [day] of days) {
       const value = assignments[day];
@@ -120,10 +127,38 @@ if (save) save.addEventListener("click", async () => {
         ? {memberId:value.memberId, memberName:value.memberName}
         : {memberId:"", memberName:""};
     }
+    const nextRevision = scheduleRevision + 1;
     await setDoc(doc(db, "bazarDutySchedules", "weekly"), {
-      assignments: clean, updatedBy: auth.currentUser.uid, updatedAt: serverTimestamp()
+      assignments: clean, revision: nextRevision,
+      updatedBy: auth.currentUser.uid, updatedAt: serverTimestamp()
     });
-    showStatus("সাপ্তাহিক বাজার দায়িত্ব সংরক্ষণ হয়েছে।", "success");
+    assignments = clean;
+    scheduleRevision = nextRevision;
+    const alerts = [];
+    for (const [day, bn] of days) {
+      const next = clean[day];
+      const previous = previousAssignments[day];
+      if (!next.memberId || next.memberId === previous?.memberId) continue;
+      const assignedMember = members.find(member => member.id === next.memberId);
+      if (assignedMember?.authUid) {
+        alerts.push(publishMessNotification({
+          recipientUid: assignedMember.authUid,
+          type: "bazar_duty",
+          priority: "normal",
+          title: "বাজার দায়িত্ব পরিবর্তন",
+          message: `${bn} বাজারের দায়িত্ব আপনার নামে দেওয়া হয়েছে।`,
+          sourceId: `duty_${day}_r${nextRevision}`
+        }));
+      }
+    }
+    const outcomes = await Promise.allSettled(alerts);
+    const failedAlerts = outcomes.filter(item => item.status === "rejected").length;
+    showStatus(
+      failedAlerts
+        ? `দায়িত্ব সংরক্ষণ হয়েছে; ${failedAlerts}টি সদস্য নোটিফিকেশন পাঠানো যায়নি।`
+        : "সাপ্তাহিক বাজার দায়িত্ব সংরক্ষণ হয়েছে।",
+      failedAlerts ? "warning" : "success"
+    );
     renderDashboard();
   } catch (error) {
     console.error("Bazar duty save failed:", error);
