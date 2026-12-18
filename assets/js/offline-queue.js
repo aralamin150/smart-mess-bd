@@ -48,7 +48,7 @@ export async function queueMealEntry({ messId, uid, targetId, data }) {
     get.onsuccess = () => {
       const existing = get.result;
       if (existing) {
-        if (JSON.stringify(existing.data) !== JSON.stringify(data)) {
+        if (existing.status === "conflict" || JSON.stringify(existing.data) !== JSON.stringify(data)) {
           failure = new Error("এই দিনের একটি Meal Entry ইতিমধ্যে Sync-এর অপেক্ষায় আছে। আগে সেটি Sync করুন।");
           transaction.abort();
           return;
