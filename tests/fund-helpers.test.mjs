@@ -12,6 +12,7 @@ import {
   makeFundTransactionId,
   normalizeFundReference,
   parseFundAmountToCents,
+  reverseLegacyDepositAdvance,
   summarizeFundLedger,
   validateFundDepositMember
 } from "../assets/js/fund-helpers.mjs";
@@ -320,4 +321,13 @@ test("builds confirmed, tenant-scoped Fund transactions with explicit snapshots"
     createdAt:"server-timestamp",
     confirmedActual:false
   }), /Confirm/);
+});
+
+
+test("legacy deposit reversal refuses to hide member-advance shortfalls", ()=>{
+  assert.equal(reverseLegacyDepositAdvance(5000, 1250), 3750);
+  assert.equal(reverseLegacyDepositAdvance(1250, 1250), 0);
+  assert.throws(()=>reverseLegacyDepositAdvance(1000, 1250), /lower than this deposit/);
+  assert.throws(()=>reverseLegacyDepositAdvance(1000, 0), /amounts are invalid/);
+  assert.throws(()=>reverseLegacyDepositAdvance(-1, 100), /amounts are invalid/);
 });
