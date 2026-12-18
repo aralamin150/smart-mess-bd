@@ -59,3 +59,15 @@ test("requires backup identity metadata to match the selected tenant and schema"
   assert.match(getRestoreIdentityIssues({ tenantId: "mess-1", schemaVersion: "old" }, "mess-1")[0], /schema/);
   assert.ok(getRestoreIdentityIssues(null, "mess-1").length);
 });
+
+test("blocks unknown collections and duplicate record IDs", () => {
+  const unknown = getRestorePreflightIssues({ users: [{ id: "u1" }] });
+  assert.match(unknown[0], /Unsupported backup collection/);
+  const duplicates = getRestorePreflightIssues({ members: [{ id: "m1" }, { id: "m1" }] });
+  assert.match(duplicates[0], /duplicate record IDs/);
+});
+
+test("requires non-empty string IDs for every backup record", () => {
+  const issues = getRestorePreflightIssues({ members: [{ id: "" }, { name: "No ID" }] });
+  assert.match(issues[0], /non-empty string ID/);
+});
