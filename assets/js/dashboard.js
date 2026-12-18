@@ -27,9 +27,11 @@ import {
   currentMonthKey,
   formatCents
 } from "./meal-helpers.mjs";
+import { canManageFund, summarizeFundLedger, formatFundMoney } from "./fund-helpers.mjs";
 
 let dashboardRefreshTimer = null;
 let dashboardAuthGeneration = 0;
+let dashboardProfile = null;
 document.body.classList.add('dashboard-auth-pending');
 
 // =====================================
@@ -169,26 +171,6 @@ db,
 'expenses'
 )
 );
-
-const depositSnapshot =
-await getDocs(
-collection(
-db,
-'deposits'
-)
-);
-
-let totalDeposit = 0;
-
-depositSnapshot.forEach(
-(item)=>{
-
-totalDeposit +=
-Number(
-item.data().amount || 0
-);
-
-});
 
 const menuSnapshot =
 await getDocs(
@@ -479,23 +461,23 @@ setText(
 // CASH BALANCE
 // ====================
 
-const cashBalance =
-
-totalDeposit
-
--
-
-(foodExpense + fixedExpense);
-
-setText(
-
-cashBalanceText,
-
-cashBalance.toFixed(2)
-
-+ ' ৳'
-
-);
+let cashBalanceDisplay = "Unavailable";
+if (canManageFund(dashboardProfile, dashboardProfile?.messId)) {
+  try {
+    const fundSnapshot = await getDocs(collection(db, "fundTransactions"));
+    const fundSummary = summarizeFundLedger(
+      fundSnapshot.docs.map(item => item.data())
+    );
+    cashBalanceDisplay = fundSummary.verified
+      ? formatFundMoney(fundSummary.balanceCents)
+      : fundSummary.reason === "opening_balance_required"
+        ? "Unavailable — Opening Balance Required"
+        : "Unavailable — Ledger Review Required";
+  } catch (fundError) {
+    console.warn("Verified Fund balance unavailable on dashboard:", fundError);
+  }
+}
+setText(cashBalanceText, cashBalanceDisplay);
 
 // ====================
 // TODAY MENU
@@ -1009,6 +991,7 @@ document.getElementById(
 // ====================
 
 function clearDashboardAccountCache(){
+  dashboardProfile = null;
 const keys = [
   'userRole',
   'userStatus',
@@ -1056,6 +1039,7 @@ try{
   }
 
   const profile = profileSnapshot.data();
+  dashboardProfile = profile;
   if(
     typeof profile.email !== 'string' ||
     profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase() ||
