@@ -23,7 +23,7 @@ import {
   summarizeFundLedger
 } from "./fund-helpers.mjs";
 import { runTenantTransaction } from "./tenant-transaction.mjs";
-import { publishMessNotification } from "./notifications.js";
+import { publishMessNotification, makeNotificationSourceId } from "./notifications.js";
 
 const panel = document.getElementById("fundManagementPanel");
 const statusBox = document.getElementById("fundStatus");
@@ -430,11 +430,7 @@ async function loadFund(){
           String(right.transactionId).localeCompare(String(left.transactionId))
         )[0];
         if (latest && auth.currentUser?.uid) {
-          let eventHash = 2166136261;
-          for (const character of String(latest.transactionId)) {
-            eventHash = Math.imul(eventHash ^ character.charCodeAt(0), 16777619);
-          }
-          const eventKey = "low_" + (eventHash >>> 0).toString(16).padStart(8, "0");
+          const eventKey = makeNotificationSourceId("low", latest.transactionId);
           void publishMessNotification({
             recipientUid: auth.currentUser.uid,
             type: "fund_low",
