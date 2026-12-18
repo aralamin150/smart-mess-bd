@@ -59,4 +59,4 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Run core Firestore Rules suites in emulators
-        run: npx firebase emulators:exec --project demo-smart-mess --only firestore,auth "npm run test:rules:core"
+        run: npx firebase emulators:exec --project demo-smart-mess --only firestore,auth "npm run test:rules:core && npm run test:rules:monthly-close"
