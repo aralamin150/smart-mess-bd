@@ -2149,53 +2149,58 @@ service cloud.firestore {
       allow create: if isAdminOf(messId) || isNewManagerSignup(messId);
       allow update, delete: if isAdminOf(messId);
 
-      match /settings/mess_settings {
-        // Tenant settings are readable within the Mess. Only active managers
-        // can change the approved configuration fields.
-        allow read: if belongsToMess(messId);
-        allow create, update: if canManageMess(messId)
-          && request.resource.data.keys().hasOnly([
+      function validMessSettings(data) {
+        return data.keys().hasOnly([
             'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
             'currency', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
             'fundLowAlertEnabled', 'fundLowBalanceLimit', 'notifyBazarDuty', 'notifyBazarExpense',
             'notifyFundAlerts', 'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
             'updatedBy', 'updatedAt'
           ])
-          && request.resource.data.messName is string
-          && request.resource.data.messName.size() >= 2
-          && request.resource.data.messName.size() <= 120
-          && request.resource.data.adminName is string
-          && request.resource.data.adminName.size() <= 120
-          && request.resource.data.contactNumber is string
-          && request.resource.data.contactNumber.size() <= 30
-          && request.resource.data.email is string
-          && request.resource.data.email.size() <= 254
-          && request.resource.data.address is string
-          && request.resource.data.address.size() <= 300
-          && request.resource.data.logo is string
-          && request.resource.data.logo.size() <= 1000
-          && request.resource.data.currency == '৳'
-          && request.resource.data.buaSalary is number
-          && request.resource.data.buaSalary >= 0
-          && request.resource.data.buaSalary <= 100000000
-          && request.resource.data.bazaarAlertEnabled is bool
-          && request.resource.data.bazaarMonthlyLimit is number
-          && request.resource.data.bazaarMonthlyLimit > 0
-          && request.resource.data.bazaarMonthlyLimit <= 100000000
-          && request.resource.data.fundLowAlertEnabled is bool
-          && request.resource.data.fundLowBalanceLimit is number
-          && request.resource.data.fundLowBalanceLimit >= 0
-          && request.resource.data.fundLowBalanceLimit <= 100000000
-          && request.resource.data.notifyBazarDuty is bool
-          && request.resource.data.notifyBazarExpense is bool
-          && request.resource.data.notifyFundAlerts is bool
-          && request.resource.data.notifyMealReminder is bool
-          && request.resource.data.notifyMonthlyClose is bool
-          && request.resource.data.notifySystem is bool
-          && request.resource.data.updatedBy == request.auth.uid
-          && request.resource.data.updatedAt == request.time;
+          && data.messName is string
+          && data.messName.size() >= 2
+          && data.messName.size() <= 120
+          && data.adminName is string
+          && data.adminName.size() <= 120
+          && data.contactNumber is string
+          && data.contactNumber.size() <= 30
+          && data.email is string
+          && data.email.size() <= 254
+          && data.address is string
+          && data.address.size() <= 300
+          && data.logo is string
+          && data.logo.size() <= 1000
+          && data.currency == '৳'
+          && data.buaSalary is number
+          && data.buaSalary >= 0
+          && data.buaSalary <= 100000000
+          && data.bazaarAlertEnabled is bool
+          && data.bazaarMonthlyLimit is number
+          && data.bazaarMonthlyLimit > 0
+          && data.bazaarMonthlyLimit <= 100000000
+          && data.fundLowAlertEnabled is bool
+          && data.fundLowBalanceLimit is number
+          && data.fundLowBalanceLimit >= 0
+          && data.fundLowBalanceLimit <= 100000000
+          && data.notifyBazarDuty is bool
+          && data.notifyBazarExpense is bool
+          && data.notifyFundAlerts is bool
+          && data.notifyMealReminder is bool
+          && data.notifyMonthlyClose is bool
+          && data.notifySystem is bool
+          && data.updatedBy == request.auth.uid
+          && data.updatedAt == request.time;;
       }
 
+      match /settings/mess_settings {
+        // Initial signup uses a dedicated atomic provisioning flow. Later
+        // reads are tenant-scoped and edits are manager-validated.
+        allow read: if belongsToMess(messId);
+        allow create: if isNewManagerSignup(messId)
+          || (canManageMess(messId) && validMessSettings(request.resource.data));
+        allow update: if canManageMess(messId)
+          && validMessSettings(request.resource.data);
+      }
       function validAssignedBazarMember(messId, memberId, memberName) {
         let member = get(memberPath(messId, memberId)).data;
         return memberId.size() <= 128
