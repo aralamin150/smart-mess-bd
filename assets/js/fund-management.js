@@ -430,7 +430,11 @@ async function loadFund(){
           String(right.transactionId).localeCompare(String(left.transactionId))
         )[0];
         if (latest && auth.currentUser?.uid) {
-          const eventKey = "low_" + String(latest.transactionId).replace(/[^A-Za-z0-9_-]/g, "_");
+          let eventHash = 2166136261;
+          for (const character of String(latest.transactionId)) {
+            eventHash = Math.imul(eventHash ^ character.charCodeAt(0), 16777619);
+          }
+          const eventKey = "low_" + (eventHash >>> 0).toString(16).padStart(8, "0");
           void publishMessNotification({
             recipientUid: auth.currentUser.uid,
             type: "fund_low",
