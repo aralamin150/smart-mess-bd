@@ -461,3 +461,16 @@ export function formatFundMoney(cents){
   }
   return `${(cents / 100).toFixed(2)} ৳`;
 }
+
+export function reverseLegacyDepositAdvance(currentBalanceCents, depositAmountCents){
+  if(
+    !Number.isSafeInteger(currentBalanceCents) || currentBalanceCents < 0 ||
+    !Number.isSafeInteger(depositAmountCents) || depositAmountCents <= 0
+  ){
+    throw new Error("Legacy deposit/member advance amounts are invalid.");
+  }
+  if(currentBalanceCents < depositAmountCents){
+    throw new Error("Member advance is lower than this deposit. Reconcile the member ledger before editing or deleting it.");
+  }
+  return currentBalanceCents - depositAmountCents;
+}
