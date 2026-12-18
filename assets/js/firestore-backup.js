@@ -241,10 +241,7 @@ async function recordExists(collectionName, recordId){
     const ref = doc(db, collectionName, recordId);
     const snap = await getDoc(ref);
     return snap.exists();
-  }catch{
-    return false;
   }
-}
 
 // Validate that member references exist in the current tenant
 async function validateMemberReferences(memberIds, messId){
