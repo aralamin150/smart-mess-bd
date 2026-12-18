@@ -637,7 +637,13 @@ async function saveReconciliation(event){
       if(await transaction.get(reconciliationRef)){
         throw new Error("This reconciliation reference has already been used.");
       }
-      const ledgerSummary = summarizeFundLedger(await transaction.getCollectionData("fundTransactions"));
+      const ledgerTransactions = await transaction.getCollectionData("fundTransactions");
+      const ledgerDeposits = await transaction.getCollectionData("deposits");
+      const ledgerSummary = validateFundDepositLinks(
+        summarizeFundLedger(ledgerTransactions),
+        ledgerTransactions,
+        ledgerDeposits.map((deposit)=>({ ...deposit, id:deposit.fundTransactionId || null }))
+      );
       const result = calculateReconciliation(ledgerSummary, physicalBalanceCents);
       const adjustmentId = result.adjustmentType
         ? makeFundTransactionId(result.adjustmentType, reconciliationId)
