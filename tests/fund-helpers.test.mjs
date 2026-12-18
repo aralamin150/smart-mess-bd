@@ -345,7 +345,7 @@ test("Fund ledger requires every member-deposit transaction to match its tenant 
     memberId:"member-1",
     member:"Rahim",
     amountCents:2500,
-    trxId:"DEP-LINK-1",
+    trxId:memberDeposit.reference,
     status:"PAID"
   };
   assert.equal(validateFundDepositLinks(summary, ledger, [linkedDeposit]).verified, true);
