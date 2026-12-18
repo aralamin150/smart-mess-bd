@@ -2296,6 +2296,208 @@ service cloud.firestore {
           && request.resource.data.recipientUid.size() > 0
           && request.resource.data.recipientUid.size() <= 128
           && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.sourceId is string
+          && request.resource.data.sourceId.matches('^[A-Za-z0-9_-]{1,100}          && exists(profilePath(request.resource.data.recipientUid))
+          && get(profilePath(request.resource.data.recipientUid)).data.messId == messId
+          && get(profilePath(request.resource.data.recipientUid)).data.get('status', 'active') in ['active', 'Active']
+          && request.resource.data.type in [
+            'bazar_duty', 'bazar_expense', 'fund_low', 'fund_due',
+            'fund_deposit', 'meal_reminder', 'monthly_close', 'sync_status', 'system'
+          ]
+          && request.resource.data.priority in ['critical', 'high', 'normal', 'info']
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0
+          && request.resource.data.message.size() <= 500
+          && request.resource.data.readAt == null
+          && request.resource.data.readBy == null
+          && request.resource.data.createdAt == request.time;
+        allow update: if belongsToMess(messId)
+          && resource.data.recipientUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'readBy'])
+          && request.resource.data.readAt == request.time
+          && request.resource.data.readBy == request.auth.uid
+          && request.resource.data.recipientUid == resource.data.recipientUid
+          && request.resource.data.actorUid == resource.data.actorUid
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.priority == resource.data.priority
+          && request.resource.data.title == resource.data.title
+          && request.resource.data.message == resource.data.message
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if false;
+      }
+
+      match /members/{memberId} {
+        allow get: if canManageMess(messId)
+          || canReadLegacyMemberList(messId)
+          || canReadOwnMembership(messId, memberId)
+          || canReadPendingInvitedMember(messId, memberId);
+        allow list: if canManageMess(messId)
+          || canReadLegacyMemberList(messId)
+          || memberHasPermission(messId, 'view_member_directory');
+        allow create: if isManagerMemberCreate(messId, memberId);
+        allow update: if isInvitedMemberAcceptance(messId, memberId)
+          || isManagerMemberBusinessUpdate(messId)
+          || isManagerMemberStateChange(messId, memberId);
+        allow delete: if false;
+      }
+
+      match /invitations/{email} {
+        allow get: if canManageMess(messId)
+          || (
+            signedIn()
+            && request.auth.token.email == email
+            && resource.data.email == email
+            && resource.data.status == 'pending'
+          );
+        allow list: if canManageMess(messId);
+        allow create: if isValidInvitationCreate(messId, email);
+        allow update: if isInvitationAcceptance(messId, email)
+          || isManagerInvitationStateChange(messId, email);
+        allow delete: if false;
+      }
+
+      match /membershipAudit/{auditId} {
+        allow read: if canManageMess(messId);
+        allow create: if request.resource.data.get('recordType', '') == 'expense'
+          ? isManagerExpenseAudit(messId, auditId)
+          : request.resource.data.get('recordType', '') == 'fund'
+            ? isManagerFundAudit(messId)
+            : isManagerMembershipAudit(messId) || isMemberAcceptanceAudit(messId);
+        allow update, delete: if false;
+
+        match /allocationParts/{partId} {
+          allow create: if isManagerExpenseAllocationPart(messId, auditId, partId);
+          allow read, update, delete: if false;
+        }
+      }
+
+      match /fundTransactions/{transactionId} {
+        allow read: if canManageMess(messId);
+        allow create: if createFundTransactionIsAudited(
+          messId,
+          transactionId,
+          request.resource.data
+        );
+        allow update, delete: if false;
+      }
+
+      match /fundReconciliations/{reconciliationId} {
+        allow read: if canManageMess(messId);
+        allow create: if createFundReconciliationIsAudited(
+          messId,
+          reconciliationId,
+          request.resource.data
+        );
+        allow update, delete: if false;
+      }
+
+      match /deposits/{depositId} {
+        allow read: if belongsToMess(messId)
+          && canReadMessCollection(messId, 'deposits');
+        allow create: if createFundDepositIsAudited(
+          messId,
+          depositId,
+          request.resource.data
+        ) && accountingPeriodIsOpen(messId, request.resource.data);
+        allow update: if canManageMess(messId)
+          && accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && !resource.data.keys().hasAny(['fundTransactionId'])
+          && !request.resource.data.keys().hasAny(['fundTransactionId']);
+        allow delete: if canManageMess(messId)
+          && accountingPeriodIsOpen(messId, resource.data)
+          && !resource.data.keys().hasAny(['fundTransactionId']);
+      }
+
+      match /subscriptionPlans/{planId} {
+        allow read: if canManageMess(messId);
+        allow create: if isAdminOf(messId)
+          && validSubscriptionPlan(messId, planId, request.resource.data, true);
+        allow update: if isAdminOf(messId)
+          && validSubscriptionPlan(messId, planId, request.resource.data, false)
+          && resource.data.planId == request.resource.data.planId
+          && resource.data.messId == request.resource.data.messId;
+        allow delete: if false;
+      }
+
+      match /subscriptionSettings/{settingId} {
+        allow read: if canManageMess(messId);
+        allow create: if settingId == 'config'
+          && isAdminOf(messId)
+          && validSubscriptionSettings(messId, request.resource.data);
+        allow update: if settingId == 'config'
+          && isAdminOf(messId)
+          && validSubscriptionSettings(messId, request.resource.data)
+          && resource.data.messId == request.resource.data.messId;
+        allow delete: if false;
+      }
+
+      match /subscriptionPayments/{paymentId} {
+        allow read: if canManageMess(messId);
+        allow create: if canManageMess(messId)
+          && request.resource.data.status == 'pending'
+          && validSubscriptionPayment(messId, paymentId, request.resource.data, true);
+        allow update: if isAdminOf(messId)
+          && validSubscriptionPayment(messId, paymentId, request.resource.data, false)
+          && resource.data.status in ['pending', 'approved']
+          && validSubscriptionPaymentStatusTransition(
+            resource.data.status,
+            request.resource.data.status
+          )
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'reviewedAt', 'reviewedBy', 'notes', 'updatedAt'
+          ])
+          && request.resource.data.reviewedAt == request.time
+          && request.resource.data.reviewedBy == request.auth.uid
+          && resource.data.paymentId == request.resource.data.paymentId
+          && resource.data.messId == request.resource.data.messId
+          && request.resource.data.payerUid == resource.data.payerUid
+          && request.resource.data.amountCents == resource.data.amountCents
+          && request.resource.data.planId == resource.data.planId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.reference == resource.data.reference
+          && request.resource.data.provider == resource.data.provider
+          && request.resource.data.method == resource.data.method
+          && request.resource.data.planName == resource.data.planName;
+        allow delete: if false;
+      }
+
+      match /monthlyCloseControl/{controlId} {
+        allow get: if controlId == 'sequence' && canManageMess(messId);
+        allow list, create, update, delete: if false;
+      }
+
+      match /monthlyCloses/{month} {
+        allow read: if canManageMess(messId);
+        allow create: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseStateCreate(messId, month, profile());
+        allow update: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseStateUpdate(messId, month, profile());
+        allow delete: if false;
+      }
+
+      match /monthlyCloseEvents/{eventId} {
+        allow read: if canManageMess(messId);
+        allow create: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseEventCreate(messId, eventId);
+        allow update, delete: if false;
+      }
+    }
+
+    match /{legacyCollection}/{legacyDocument} {
+      allow read: if legacyCollection != 'users'
+        && legacyCollection != 'messes'
+        && belongsToMess('legacy_default')
+        && canReadMessCollection('legacy_default', legacyCollection);
+      allow write: if false;
+    }
+  }
+}
+)
+          && notificationId == request.resource.data.type + '_' + request.resource.data.recipientUid + '_' + request.resource.data.sourceId
           && exists(profilePath(request.resource.data.recipientUid))
           && get(profilePath(request.resource.data.recipientUid)).data.messId == messId
           && get(profilePath(request.resource.data.recipientUid)).data.get('status', 'active') in ['active', 'Active']
