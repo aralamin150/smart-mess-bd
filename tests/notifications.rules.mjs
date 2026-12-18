@@ -53,6 +53,7 @@ test("notifications enforce same-Mess recipient, manager creation, recipient-onl
   const path = `messes/${s.messId}/notifications/bazar_duty_member_duty-1`;
   const managerRef = doc(s.manager, path);
   await assertSucceeds(setDoc(managerRef, payload("member")));
+  await assertFails(setDoc(managerRef, payload("member")));
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/not-deterministic`), payload("member")));
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/disabled`), payload("disabled")));
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/outsider`), payload("outsider")));
