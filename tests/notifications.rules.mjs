@@ -8,7 +8,7 @@ import {
   setDoc, updateDoc, where
 } from "firebase/firestore";
 
-const host = /^(localhost|127\\.0\\.1):(\\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST ?? "");
+const host = /^(localhost|127\.0\.0\.1):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST ?? "");
 assert.ok(host, "Run this suite through the loopback Firestore Emulator.");
 
 let env;
