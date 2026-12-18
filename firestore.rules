@@ -2159,6 +2159,9 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['assignments', 'revision', 'updatedBy', 'updatedAt'])
           && request.resource.data.revision is int
           && request.resource.data.revision >= 1
+          && (resource == null
+            ? request.resource.data.revision == 1
+            : request.resource.data.revision == resource.data.revision + 1)
           && request.resource.data.assignments is map
           && request.resource.data.assignments.keys().hasOnly([
             'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
