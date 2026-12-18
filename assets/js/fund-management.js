@@ -392,12 +392,13 @@ function amountFromLegacyExpense(amount){
 async function loadFund(){
   try{
     const [transactionSnapshot, reconciliationSnapshot, expenseSnapshot,
-      personalSnapshot, settingsSnapshot] = await Promise.all([
+      personalSnapshot, settingsSnapshot, depositSnapshot] = await Promise.all([
       getDocs(collection(db, "fundTransactions")),
       getDocs(collection(db, "fundReconciliations")),
       getDocs(collection(db, "expenses")),
       getDocs(collection(db, "personalExpenses")),
-      getDoc(doc(db, "settings", "mess_settings"))
+      getDoc(doc(db, "settings", "mess_settings")),
+      getDocs(collection(db, "deposits"))
     ]);
     transactions = transactionSnapshot.docs.map((item)=>item.data());
     reconciliations = reconciliationSnapshot.docs.map((item)=>item.data());
@@ -410,8 +411,13 @@ async function loadFund(){
     if([...memberFilter.options].some((option)=>option.value === selectedMember)){
       memberFilter.value = selectedMember;
     }
-    const summary = summarizeFundLedger(transactions);
+    const ledgerSummary = summarizeFundLedger(transactions);
+    const deposits = depositSnapshot.docs.map((item)=>({ id:item.id, ...item.data() }));
+    const summary = validateFundDepositLinks(ledgerSummary, transactions, deposits);
     renderTransactions(summary);
+    if(ledgerSummary.verified && !summary.verified){
+      showStatus("Fund ledger verification failed: a member-deposit transaction and its deposit record do not match. Cash balance and reconciliation are unavailable until reviewed.", true);
+    }
     const fundAlert = document.getElementById("fundLowBalanceAlert");
     const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
     if(preferences.fundLowAlertEnabled === true){
