@@ -7,9 +7,8 @@ const PROTECTED_COLLECTIONS = [
 ];
 
 /**
- * Return preflight errors for records that cannot currently be restored
- * independently under the audit-linked Firestore security rules.
- * This check runs before the restore workflow performs its first write.
+ * Return preflight errors for backups that cannot be safely replayed under
+ * the audit-linked Firestore rules. This must run before the first DB write.
  */
 export function getRestorePreflightIssues(collections = {}) {
   if (!collections || typeof collections !== "object" || Array.isArray(collections)) {
@@ -17,6 +16,16 @@ export function getRestorePreflightIssues(collections = {}) {
   }
 
   const issues = [];
+  for (const [name, records] of Object.entries(collections)) {
+    if (!Array.isArray(records)) {
+      issues.push(`Invalid backup collection "${name}": expected an array; restore stopped before writing.`);
+      continue;
+    }
+    if (records.some(record => !record || typeof record !== "object" || Array.isArray(record))) {
+      issues.push(`Invalid backup collection "${name}": every record must be an object; restore stopped before writing.`);
+    }
+  }
+
   for (const name of PROTECTED_COLLECTIONS) {
     const records = collections[name];
     if (Array.isArray(records) && records.length > 0) {
@@ -26,8 +35,9 @@ export function getRestorePreflightIssues(collections = {}) {
     }
   }
 
-  const fixedExpenses = Array.isArray(collections.expenses)
-    ? collections.expenses.filter(record => record?.expenseType === "fixed")
+  const expenses = collections.expenses;
+  const fixedExpenses = Array.isArray(expenses)
+    ? expenses.filter(record => record?.expenseType === "fixed")
     : [];
   if (fixedExpenses.length > 0) {
     issues.push(
