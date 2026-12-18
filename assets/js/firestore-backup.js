@@ -237,13 +237,13 @@ function expenseAuditSnapshot(record){
 
 // Check if a record ID already exists in the target collection
 async function recordExists(collectionName, recordId){
-  try{
-    const ref = doc(db, collectionName, recordId);
-    const snap = await getDoc(ref);
-    return snap.exists();
-  }
+  // Fail closed: permission/network errors must abort restore, not look like absence.
+  const ref = doc(db, collectionName, recordId);
+  const snap = await getDoc(ref);
+  return snap.exists();
+}
 
-// Validate that member references exist in the current tenant
+//  exist in the current tenant
 async function validateMemberReferences(memberIds, messId){
   const validIds = new Set();
   const invalidIds = [];
