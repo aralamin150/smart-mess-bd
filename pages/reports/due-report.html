@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>
+Due Report Enterprise v5.0
+</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+rel="stylesheet">
+
+<style>
+
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+}
+
+body{
+background:#f4f7fb;
+font-family:'Segoe UI',sans-serif;
+}
+
+.container{
+max-width:1400px;
+margin:auto;
+}
+
+@media print{
+
+.no-print,
+.btn,
+#searchInput{
+display:none !important;
+}
+
+body{
+background:#fff;
+}
+
+.main-card{
+box-shadow:none;
+border:1px solid #ddd;
+}
+
+}
+
+.report-header{
+
+background:linear-gradient(
+135deg,
+#008f4c,
+#001f3f
+);
+
+color:#fff;
+
+padding:25px;
+
+border-radius:20px;
+
+margin-bottom:20px;
+
+box-shadow:
+0 5px 20px
+rgba(0,0,0,.15);
+
+}
+
+.nav-area{
+
+display:flex;
+
+flex-wrap:wrap;
+
+gap:10px;
+
+margin-top:20px;
+
+}
+
+.nav-area .btn{
+
+min-width:100px;
+
+}
+
+.report-card{
+
+padding:20px;
+
+border-radius:15px;
+
+color:#fff;
+
+font-weight:bold;
+
+text-align:center;
+
+box-shadow:
+0 5px 15px
+rgba(0,0,0,.15);
+
+transition:.3s;
+
+height:100%;
+
+}
+
+.report-card:hover{
+
+transform:
+translateY(-4px);
+
+}
+
+.card-red{
+background:#dc3545;
+}
+
+.card-blue{
+background:#0d6efd;
+}
+
+.card-green{
+background:#198754;
+}
+
+.card-purple{
+background:#6f42c1;
+}
+
+.main-card{
+
+background:#fff;
+
+padding:25px;
+
+border-radius:20px;
+
+box-shadow:
+0 5px 20px
+rgba(0,0,0,.08);
+
+margin-top:20px;
+
+width:100%;
+
+overflow:hidden;
+
+}
+
+.table-responsive{
+
+width:100%;
+
+overflow-x:auto;
+
+}
+
+.table{
+
+margin-bottom:0;
+
+}
+
+.table thead{
+
+background:#001f3f;
+
+color:#fff;
+
+}
+
+.table thead th{
+
+background:#001f3f !important;
+
+color:#fff !important;
+
+text-align:center;
+
+vertical-align:middle;
+
+}
+
+.table tbody td{
+
+text-align:center;
+
+vertical-align:middle;
+
+}
+
+.d-flex.gap-2.flex-wrap.my-3{
+
+display:flex !important;
+
+flex-direction:row !important;
+
+flex-wrap:wrap !important;
+
+gap:10px !important;
+
+align-items:center;
+
+}
+
+.d-flex.gap-2.flex-wrap.my-3 .btn{
+
+width:auto !important;
+
+height:auto !important;
+
+min-width:120px;
+
+}
+
+.footer-box{
+
+width:100%;
+
+background:#001f3f;
+
+color:white;
+
+padding:30px;
+
+margin-top:30px;
+
+border-radius:15px;
+
+text-align:center;
+
+box-shadow:0 5px 15px rgba(0,0,0,.15);
+
+}
+
+.footer-box .row{
+
+display:flex;
+
+flex-wrap:wrap;
+
+align-items:center;
+
+justify-content:space-between;
+
+}
+
+.footer-box .col-md-4{
+
+flex:1;
+
+min-width:250px;
+
+padding:10px;
+
+}
+
+.footer-box h4,
+.footer-box h5{
+
+margin-bottom:10px;
+
+}
+
+.footer-box p{
+
+margin:5px 0;
+
+}
+
+</style>
+
+<link rel="stylesheet" href="../../assets/css/responsive.css">
+</head>
+
+<body>
+
+<div class="container py-4">
+
+<div class="report-header">
+
+<h2>
+
+📌 Smart Mess BD
+
+</h2>
+
+<h5>
+
+Due Report Enterprise v5.0
+
+</h5>
+
+<hr>
+
+<div class="nav-area no-print">
+
+<a
+href="../../index.html"
+class="btn btn-success">
+
+🏠 Home
+
+</a>
+
+<a
+href="../../dashboard.html"
+class="btn btn-primary">
+
+📊 Dashboard
+
+</a>
+
+<a
+href="reports.html"
+class="btn btn-warning">
+
+📑 Reports
+
+</a>
+
+<a
+href="../../developer.html"
+class="btn btn-dark">
+
+👨‍💻 Developer
+
+</a>
+
+<button
+onclick="history.back()"
+class="btn btn-secondary">
+
+⬅ Back
+
+</button>
+
+<button
+onclick="location.reload()"
+class="btn btn-info">
+
+🔄 Refresh
+
+</button>
+
+<button
+onclick="window.print()"
+class="btn btn-danger">
+
+🖨 Print
+
+</button>
+
+</div>
+
+</div>
+
+<p class="alert alert-warning">Meal cost is unavailable because verified consumed-food cost is not recorded.</p>
+
+<div class="row g-3 mb-4">
+
+<div class="col-md-3">
+
+<div class="report-card card-red">
+
+<h4
+id="totalDueAmount">
+
+0 ৳
+
+</h4>
+
+<p>
+
+💰 Total Due
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-3">
+
+<div class="report-card card-blue">
+
+<h4
+id="totalDueMembers">
+
+0
+
+</h4>
+
+<p>
+
+🔴 Due Members
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-3">
+
+<div class="report-card card-green">
+
+<h4
+id="totalClearMembers">
+
+0
+
+</h4>
+
+<p>
+
+🟢 Clear Members
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-3">
+
+<div class="report-card card-purple">
+
+<h4
+id="todayDue">
+
+0 ৳
+
+</h4>
+
+<p>
+
+📈 Today Due
+
+</p>
+
+</div>
+
+</div>
+
+</div>
+
+<input
+
+type="text"
+
+id="searchInput"
+
+class="form-control mb-3"
+
+placeholder="🔍 Search Member">
+
+<div
+class="d-flex
+gap-2
+flex-wrap
+my-3
+no-print">
+
+<button
+
+class="btn btn-primary"
+
+onclick="window.print()">
+
+🖨 Print
+
+</button>
+
+<button
+
+class="btn btn-success"
+
+onclick="exportDueCSV()">
+
+📊 Excel
+
+</button>
+
+<button
+
+class="btn btn-danger"
+
+onclick="showDueOnly()">
+
+🔴 Due Only
+
+</button>
+
+<button
+
+class="btn btn-secondary"
+
+onclick="showAllMembers()">
+
+📋 Show All
+
+</button>
+
+<button
+
+class="btn btn-warning">
+
+📄 PDF
+
+</button>
+<div style="clear:both;"></div>
+<div class="main-card">
+
+<div class="table-responsive">
+
+<table
+class="table
+table-bordered
+table-hover">
+
+<thead>
+
+<tr>
+
+<th>Name</th>
+
+<th>Mobile</th>
+
+<th>Room</th>
+
+<th>Due Amount</th>
+
+<th>Status</th>
+
+<th>Action</th>
+
+</tr>
+
+</thead>
+
+<tbody id="dueTableBody">
+
+</tbody>
+
+</table>
+
+</div>
+
+<hr>
+
+<div class="row mt-4">
+
+<div class="col-md-6">
+
+<b>
+
+Generated Date :
+
+</b>
+
+<span id="todayDate">
+
+</span>
+
+<br><br>
+
+<b>
+
+Generated Time :
+
+</b>
+
+<span id="todayTime">
+
+</span>
+
+</div>
+
+<div class="col-md-6 text-end">
+
+<b>
+
+Mess Manager
+
+</b>
+
+<br><br><br>
+
+____________________
+
+</div>
+
+</div>
+
+</div>
+
+<div class="footer-box">
+
+<div class="row">
+
+<div class="col-md-4">
+
+<h4>Smart Mess BD</h4>
+
+<p>
+Professional Cloud ERP
+</p>
+
+</div>
+
+<div class="col-md-4">
+
+<h5>Developer</h5>
+
+<p>
+Md. Alamin Hossain
+</p>
+
+<p>
+📧 alaminttg@gmail.com
+</p>
+
+</div>
+
+<div class="col-md-4">
+
+<h5>Contact</h5>
+
+<p>
+📞 01799750350
+</p>
+
+<p>
+📍 Sirajganj, Bangladesh
+</p>
+
+</div>
+
+</div>
+
+</div>
+<script>
+
+const d =
+new Date();
+
+const dateBox =
+document.getElementById(
+"todayDate"
+);
+
+const timeBox =
+document.getElementById(
+"todayTime"
+);
+
+if(dateBox){
+
+dateBox.innerHTML =
+d.toLocaleDateString();
+
+}
+
+if(timeBox){
+
+timeBox.innerHTML =
+d.toLocaleTimeString();
+
+}
+
+</script>
+
+<script
+type="module"
+src="../../assets/js/due-report.js">
+
+</script>
+
+<script
+type="module"
+src="../../assets/js/report-branding.js">
+
+</script>
+
+
+<script src="../../assets/js/language.js"></script>
+
+<script src="../../assets/js/display-controls.js"></script>
+<script type="module" src="../../assets/js/report-export.js"></script>
+</body>
+
+</html>

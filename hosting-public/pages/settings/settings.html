@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Smart Mess BD | Settings</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+  <link rel="stylesheet" href="../../assets/css/darkmode.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <style>body{background:#f5f7fa}.settings-header{background:linear-gradient(135deg,#006a4e,#003049);color:#fff;padding:22px}.settings-card{border:0;border-radius:16px}.form-hint{font-size:.875rem;color:#667085}</style>
+</head>
+<body>
+  <header class="settings-header"><div class="container d-flex flex-wrap align-items-center justify-content-between gap-3"><div><h1 class="h3 mb-1" data-lang="Mess Settings">Mess Settings</h1><p class="mb-0" data-lang="Configure mess details and in-app alerts.">Configure mess details and in-app alerts.</p></div><nav class="d-flex gap-2"><a class="btn btn-light" href="../../dashboard.html" data-lang="Dashboard">Dashboard</a><a class="btn btn-outline-light" href="../../pages/reports/reports.html" data-lang="Reports">Reports</a></nav></div></header>
+  <main class="container my-4" style="max-width:1050px">
+    <div id="settingsStatus" class="alert d-none" role="status" aria-live="polite"></div>
+    <section class="card settings-card shadow-sm p-4 mb-4">
+      <h2 class="h5" data-lang="Language">Language</h2><label class="form-label" for="languageSelect" data-lang="App language">App language</label><select class="form-select" id="languageSelect" style="max-width:300px"><option value="bn">বাংলা</option><option value="en">English</option></select>
+    </section>
+    <div id="personalExpenseSettings" class="card settings-card shadow-sm p-4 mb-4" hidden>
+      <h2 class="h5" data-lang="Optional Personal Expense">Optional Personal Expense</h2>
+      <p class="form-hint" data-lang="Disabled by default. Disabling preserves all existing history.">Disabled by default. Disabling preserves all existing history.</p>
+      <div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="personalExpenseEnabled"><label class="form-check-label" for="personalExpenseEnabled" data-lang="Enable Personal Expense">Enable Personal Expense</label></div>
+      <div id="personalExpenseSettingStatus" class="small mt-2" role="status"></div>
+    </div>
+    <form id="settingsForm">
+      <section class="card settings-card shadow-sm p-4 mb-4">
+        <h2 class="h5" data-lang="Mess and contact details">Mess and contact details</h2>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label" for="messName" data-lang="Mess name">Mess name</label><input id="messName" class="form-control" maxlength="120" required></div>
+          <div class="col-md-6"><label class="form-label" for="adminName" data-lang="Manager name">Manager name</label><input id="adminName" class="form-control" maxlength="120"></div>
+          <div class="col-md-6"><label class="form-label" for="contactNumber" data-lang="Contact number">Contact number</label><input id="contactNumber" class="form-control" type="tel" maxlength="30"></div>
+          <div class="col-md-6"><label class="form-label" for="email" data-lang="Contact email">Contact email</label><input id="email" class="form-control" type="email" maxlength="254"></div>
+          <div class="col-md-8"><label class="form-label" for="address" data-lang="Address">Address</label><input id="address" class="form-control" maxlength="300"></div>
+          <div class="col-md-4"><label class="form-label" for="currency" data-lang="Currency">Currency</label><select id="currency" class="form-select"><option value="৳">৳ BDT</option></select><div class="form-hint" data-lang="Reports currently use Bangladeshi Taka.">Reports currently use Bangladeshi Taka.</div></div>
+          <div class="col-md-6"><label class="form-label" for="logo" data-lang="Logo URL">Logo URL</label><input id="logo" class="form-control" type="url" maxlength="1000" placeholder="https://..."></div>
+          <div class="col-md-6"><label class="form-label" for="buaSalary" data-lang="Monthly cook salary (৳)">Monthly cook salary (৳)</label><input id="buaSalary" class="form-control" type="number" min="0" step="0.01" required><div class="form-hint" data-lang="Used in reports; this does not auto-create a payment.">Used in reports; this does not auto-create a payment.</div></div>
+        </div>
+      </section>
+      <section class="card settings-card shadow-sm p-4 mb-4">
+        <h2 class="h5" data-lang="In-app financial alerts">In-app financial alerts</h2>
+        <p class="form-hint" data-lang="Alerts appear on the relevant pages. No SMS, email, or push notification is sent.">Alerts appear on the relevant pages. No SMS, email, or push notification is sent.</p>
+        <div class="row g-3">
+          <div class="col-lg-6 border-end-lg">
+            <div class="form-check form-switch mb-2"><input id="bazaarAlertEnabled" class="form-check-input" type="checkbox"><label for="bazaarAlertEnabled" class="form-check-label" data-lang="Enable monthly bazaar spending alert">Enable monthly bazaar spending alert</label></div>
+            <label class="form-label" for="bazaarMonthlyLimit" data-lang="Monthly bazaar alert limit (৳)">Monthly bazaar alert limit (৳)</label><input id="bazaarMonthlyLimit" class="form-control" type="number" min="1" step="0.01"><div class="form-hint" data-lang="Alert when active bazaar expenses for the current month reach this limit.">Alert when active bazaar expenses for the current month reach this limit.</div>
+          </div>
+          <div class="col-lg-6">
+            <div class="form-check form-switch mb-2"><input id="fundLowAlertEnabled" class="form-check-input" type="checkbox"><label for="fundLowAlertEnabled" class="form-check-label" data-lang="Enable low Fund balance alert">Enable low Fund balance alert</label></div>
+            <label class="form-label" for="fundLowBalanceLimit" data-lang="Low Fund alert threshold (৳)">Low Fund alert threshold (৳)</label><input id="fundLowBalanceLimit" class="form-control" type="number" min="0" step="0.01"><div class="form-hint" data-lang="Alert when the verified Fund balance is at or below this amount.">Alert when the verified Fund balance is at or below this amount.</div>
+          </div>
+        </div>
+      </section>
+      <button id="saveSettingsButton" class="btn btn-success btn-lg w-100" type="submit" data-lang="Save settings">Save settings</button>
+    </form>
+    <section class="card settings-card shadow-sm p-4 mt-4">
+      <h2 class="h5" data-lang="Data backup">Data backup</h2><p class="form-hint" data-lang="Use the tenant-scoped audited backup and restore flow.">Use the tenant-scoped audited backup and restore flow.</p><a class="btn btn-outline-primary" href="backup.html" data-lang="Open Backup and Restore">Open Backup and Restore</a>
+    </section>
+  </main>
+  <footer class="text-center py-4 text-muted">Smart Mess BD ERP · <span data-lang="Settings apply to this mess only.">Settings apply to this mess only.</span></footer>
+  <script src="../../assets/js/language.js"></script>
+  <script src="../../assets/js/sidebar.js"></script>
+  <script src="../../assets/js/display-controls.js"></script>
+  <script type="module" src="../../assets/js/settings.js"></script>
+  <script type="module" src="../../assets/js/personal-expense-settings.js"></script>
+</body>
+</html>

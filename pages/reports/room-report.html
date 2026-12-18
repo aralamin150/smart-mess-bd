@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>
+Room Report Enterprise v5.0
+</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+rel="stylesheet">
+
+<style>
+
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+}
+
+body{
+background:#f4f7fb;
+font-family:'Segoe UI',sans-serif;
+}
+
+.container{
+max-width:1400px;
+margin:auto;
+}
+
+.report-header{
+
+background:linear-gradient(
+135deg,
+#008f4c,
+#001f3f
+);
+
+color:white;
+
+padding:25px;
+
+border-radius:20px;
+
+margin-top:20px;
+
+margin-bottom:20px;
+
+box-shadow:0 5px 20px rgba(0,0,0,.15);
+
+}
+
+.nav-area{
+
+display:flex;
+
+gap:10px;
+
+flex-wrap:wrap;
+
+margin-top:20px;
+
+}
+
+.report-card{
+
+padding:20px;
+
+border-radius:15px;
+
+color:white;
+
+text-align:center;
+
+font-weight:bold;
+
+box-shadow:0 5px 15px rgba(0,0,0,.15);
+
+transition:.3s;
+
+}
+
+.report-card:hover{
+
+transform:translateY(-4px);
+
+}
+
+.card-blue{
+background:#0d6efd;
+}
+
+.card-green{
+background:#198754;
+}
+
+.card-red{
+background:#dc3545;
+}
+
+.card-purple{
+background:#6f42c1;
+}
+
+.card-warning{
+background:#fd7e14;
+}
+
+.card-dark{
+background:#343a40;
+}
+
+.main-card{
+
+background:white;
+
+padding:25px;
+
+border-radius:20px;
+
+margin-top:20px;
+
+box-shadow:0 5px 20px rgba(0,0,0,.08);
+
+}
+
+.table thead{
+
+background:#001f3f;
+
+color:white;
+
+}
+
+.footer-box{
+
+background:#001f3f;
+
+color:white;
+
+padding:25px;
+
+margin-top:30px;
+
+border-radius:15px;
+
+text-align:center;
+
+}
+
+@media print{
+
+.no-print{
+
+display:none !important;
+
+}
+
+body{
+
+background:white;
+
+}
+
+}
+
+</style>
+
+<link rel="stylesheet" href="../../assets/css/responsive.css">
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="report-header">
+
+<h2>
+🏠 Smart Mess BD
+</h2>
+
+<h5>
+Room Report Enterprise v5.0
+</h5>
+
+<hr>
+
+<div class="nav-area no-print">
+
+<a href="../../index.html"
+class="btn btn-success">
+
+🏠 Home
+
+</a>
+
+<a href="../../dashboard.html"
+class="btn btn-primary">
+
+📊 Dashboard
+
+</a>
+
+<a href="reports.html"
+class="btn btn-warning">
+
+📑 Reports
+
+</a>
+
+<button
+onclick="history.back()"
+class="btn btn-secondary">
+
+⬅ Back
+
+</button>
+
+<button
+onclick="location.reload()"
+class="btn btn-info">
+
+🔄 Refresh
+
+</button>
+
+<button
+onclick="window.print()"
+class="btn btn-danger">
+
+🖨 Print
+
+</button>
+
+</div>
+
+</div>
+
+<div class="row g-3">
+
+<div class="col-md-2">
+
+<div class="report-card card-blue">
+
+<h4 id="totalRooms">
+0
+</h4>
+
+<p>
+🏠 Rooms in Use
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-2">
+
+<div class="report-card card-green">
+
+<h4 id="occupiedRooms">
+0
+</h4>
+
+<p>
+🟢 Assigned Members
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-2">
+
+<div class="report-card card-red">
+
+<h4 id="emptyRooms">
+0
+</h4>
+
+<p>
+🔴 Unassigned Members
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-2">
+
+<div class="report-card card-purple">
+
+<h4 id="totalMembers">
+0
+</h4>
+
+<p>
+👥 Active Members
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-2">
+
+<div class="report-card card-warning">
+
+<h4 id="totalBeds">
+0
+</h4>
+
+<p>
+🛏 Inactive Members
+</p>
+
+</div>
+
+</div>
+
+<div class="col-md-2">
+
+<div class="report-card card-dark">
+
+<h4 id="totalRent">
+0 ৳
+</h4>
+
+<p>
+💰 Monthly Rent
+</p>
+
+</div>
+
+</div>
+
+</div>
+<div class="main-card">
+
+<div class="row mb-3">
+
+<div class="col-md-4">
+
+<input
+type="text"
+id="searchRoom"
+class="form-control"
+placeholder="🔍 Search Room">
+
+</div>
+
+<div class="col-md-4">
+
+<select
+id="roomStatus"
+class="form-select"
+aria-label="Room assignment">
+
+<option value="all">
+All Members
+</option>
+
+<option value="assigned">
+Assigned Room
+</option>
+
+<option value="unassigned">
+Unassigned Room
+</option>
+
+</select>
+
+</div>
+
+<div class="col-md-4">
+
+<input
+type="date"
+class="form-control"
+id="roomDate"
+aria-label="Joining Date">
+
+</div>
+
+</div>
+
+<div
+class="d-flex
+gap-2
+flex-wrap
+mb-3
+no-print">
+
+<button
+class="btn btn-primary"
+onclick="window.print()">
+
+🖨 Print
+
+</button>
+
+<button
+class="btn btn-success">
+
+📊 Excel
+
+</button>
+
+<button
+class="btn btn-warning">
+
+📄 PDF
+
+</button>
+
+<button
+class="btn btn-info"
+onclick="location.reload()">
+
+🔄 Refresh
+
+</button>
+
+</div>
+
+<div class="alert alert-danger" id="roomReportError" role="alert" hidden></div>
+
+<div class="table-responsive">
+
+<table
+class="table
+table-bordered
+table-hover">
+
+<thead>
+
+<tr>
+
+<th>
+Room No
+</th>
+
+<th>
+Member
+</th>
+
+<th>
+Mobile
+</th>
+
+<th>
+Joining Date
+</th>
+
+<th>
+Monthly Rent
+</th>
+
+<th>
+Status
+</th>
+
+</tr>
+
+</thead>
+
+<tbody id="roomTable">
+</tbody>
+
+</table>
+
+</div>
+
+<hr>
+
+<div class="row mt-4">
+
+<div class="col-md-6">
+
+<b>
+
+Generated Date :
+
+</b>
+
+<span id="todayDate">
+
+</span>
+
+<br><br>
+
+<b>
+
+Generated Time :
+
+</b>
+
+<span id="todayTime">
+
+</span>
+
+</div>
+
+<div class="col-md-6 text-end">
+
+<b>
+
+Mess Manager
+
+</b>
+
+<br><br><br>
+
+____________________
+
+</div>
+
+</div>
+
+</div>
+
+<div class="footer-box">
+
+<div class="row">
+
+<div class="col-md-4">
+
+<h4>
+
+🏠 Smart Mess BD
+
+</h4>
+
+<p>
+
+Professional Cloud ERP
+
+</p>
+
+</div>
+
+<div class="col-md-4">
+
+<h5>
+
+👨‍💻 Developer
+
+</h5>
+
+<p>
+
+Md. Alamin Hossain
+
+</p>
+
+<p>
+
+📧 alaminttg@gmail.com
+
+</p>
+
+</div>
+
+<div class="col-md-4">
+
+<h5>
+
+📞 Contact
+
+</h5>
+
+<p>
+
+01799750350
+
+</p>
+
+<p>
+
+Sirajganj, Bangladesh
+
+</p>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+
+<script type="module" src="../../assets/js/room-report.js"></script>
+
+<script src="../../assets/js/language.js"></script>
+
+<script src="../../assets/js/display-controls.js"></script>
+<script type="module" src="../../assets/js/report-export.js"></script>
+</body>
+
+</html>

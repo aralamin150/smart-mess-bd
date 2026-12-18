@@ -1,0 +1,1134 @@
+// =====================================
+// Smart Mess BD ERP
+// Dashboard Enterprise v5.0
+// =====================================
+
+import {
+db,
+auth
+}
+from '../../firebase/firebase-config.js';
+
+import {
+collection,
+getDocs,
+doc,
+getDoc
+}
+from "../../firebase/tenant-data.js";
+
+import {
+signOut,
+onAuthStateChanged
+}
+from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  calculateMonthlyMealSummary,
+  currentMonthKey,
+  formatCents
+} from "./meal-helpers.mjs";
+
+let dashboardRefreshTimer = null;
+let dashboardAuthGeneration = 0;
+document.body.classList.add('dashboard-auth-pending');
+
+// =====================================
+// ELEMENTS
+// =====================================
+
+const totalMembersText =
+document.getElementById(
+'totalMembers'
+);
+
+const totalMealsText =
+document.getElementById(
+'totalMeals'
+);
+
+const mealRateText =
+document.getElementById(
+'mealRate'
+);
+
+const foodExpenseText =
+document.getElementById(
+'foodExpense'
+);
+
+const fixedBillsText =
+document.getElementById(
+'fixedBills'
+);
+
+const currentDueText =
+document.getElementById(
+'currentDue'
+);
+
+const activeMembersText =
+document.getElementById(
+'activeMembers'
+);
+
+const currentMonthName =
+document.getElementById(
+'currentMonthName'
+);
+
+const totalRoomsText =
+document.getElementById(
+'totalRooms'
+);
+
+const dueMembersText =
+document.getElementById(
+'dueMembers'
+);
+
+const cashBalanceText =
+document.getElementById(
+'cashBalance'
+);
+
+const todayBreakfast =
+document.getElementById(
+'todayBreakfast'
+);
+
+const todayLunch =
+document.getElementById(
+'todayLunch'
+);
+
+const todayDinner =
+document.getElementById(
+'todayDinner'
+);
+
+const activityList =
+document.getElementById(
+'activityList'
+);
+
+const logoutBtn =
+document.getElementById(
+'logoutBtn'
+);
+
+
+// =====================================
+// SAFE FUNCTION
+// =====================================
+
+function setText(
+element,
+value
+){
+
+if(element){
+
+element.innerText =
+value;
+
+}
+
+}
+
+// =====================================
+// DASHBOARD LOAD
+// =====================================
+
+async function loadDashboard(){
+
+try{
+
+const requestUid = auth.currentUser?.uid;
+const requestGeneration = dashboardAuthGeneration;
+
+const memberSnapshot =
+await getDocs(
+collection(
+db,
+'members'
+)
+);
+
+const mealSnapshot =
+await getDocs(
+collection(
+db,
+'meals'
+)
+);
+
+const expenseSnapshot =
+await getDocs(
+collection(
+db,
+'expenses'
+)
+);
+
+const depositSnapshot =
+await getDocs(
+collection(
+db,
+'deposits'
+)
+);
+
+let totalDeposit = 0;
+
+depositSnapshot.forEach(
+(item)=>{
+
+totalDeposit +=
+Number(
+item.data().amount || 0
+);
+
+});
+
+const menuSnapshot =
+await getDocs(
+collection(
+db,
+'menus'
+)
+);
+
+if(
+requestGeneration !== dashboardAuthGeneration ||
+auth.currentUser?.uid !== requestUid
+){
+return;
+}
+
+
+// ====================
+// VARIABLES
+// ====================
+
+let totalMeals = 0;
+
+let foodExpense = 0;
+
+let fixedExpense = 0;
+
+let currentDue = 0;
+
+let activeMembers = 0;
+
+let dueMembers = 0;
+
+let totalRooms = 10;
+
+const currentMonth = currentMonthKey();
+
+
+// ====================
+// FOOD CATEGORY
+// ====================
+
+const foodCategories = [
+
+'Bazaar',
+
+'Fish',
+
+'Meat',
+
+'Rice',
+
+'Oil',
+
+'Vegetables'
+
+];
+
+
+// ====================
+// MEMBERS
+// ====================
+
+memberSnapshot.forEach(
+
+(memberDoc)=>{
+
+const member =
+
+memberDoc.data();
+
+if(
+
+member.status ==
+
+'Active'
+
+){
+
+activeMembers++;
+
+}
+
+if(
+
+Number(
+
+member.due || 0
+
+)
+
+> 0
+
+){
+
+dueMembers++;
+
+}
+
+currentDue +=
+
+Number(
+
+member.due || 0
+
+);
+
+}
+
+);
+
+
+// ====================
+// SHOW MEMBER DATA
+// ====================
+
+setText(
+
+totalMembersText,
+
+memberSnapshot.size
+
+);
+
+setText(
+
+activeMembersText,
+
+activeMembers
+
+);
+
+setText(
+
+currentDueText,
+
+currentDue.toFixed(2)
+
++ ' ৳'
+
+);
+
+setText(
+
+currentMonthName,
+
+currentMonth
+
+);
+
+setText(
+
+totalRoomsText,
+
+totalRooms
+
+);
+
+setText(
+
+dueMembersText,
+
+dueMembers
+
+);
+
+// ====================
+// MEALS
+// ====================
+
+const mealSummary = calculateMonthlyMealSummary(
+  mealSnapshot.docs.map((mealDoc)=>({
+    id: mealDoc.id,
+    ...mealDoc.data()
+  })),
+  currentMonth
+);
+totalMeals = mealSummary.mealUnits;
+
+setText(
+
+totalMealsText,
+
+totalMeals.toFixed(1)
+
+);
+
+
+// ====================
+// EXPENSES
+// ====================
+
+expenseSnapshot.forEach(
+
+(expenseDoc)=>{
+
+const expense =
+
+expenseDoc.data();
+
+if(expense.status === "void"){
+  return;
+}
+
+if(
+(expense.month || expense.date?.substring(0, 7)) !==
+currentMonth
+){
+
+return;
+
+}
+
+if(
+
+foodCategories.includes(
+
+expense.category
+
+)
+
+){
+
+foodExpense +=
+
+Number(
+
+expense.amount || 0
+
+);
+
+}else{
+
+fixedExpense +=
+
+Number(
+
+expense.amount || 0
+
+);
+
+}
+
+}
+
+);
+
+
+// ====================
+// SHOW EXPENSE
+// ====================
+
+setText(
+
+foodExpenseText,
+
+foodExpense.toFixed(2)
+
++ ' ৳'
+
+);
+
+setText(
+
+fixedBillsText,
+
+fixedExpense.toFixed(2)
+
++ ' ৳'
+
+);
+
+
+// ====================
+// MEAL RATE
+// ====================
+
+const mealRateCents = mealSummary.mealRateCents;
+setText(
+  mealRateText,
+  mealRateCents === null
+    ? 'Unavailable'
+    : `${formatCents(mealRateCents)} ৳`
+);
+
+
+// ====================
+// CASH BALANCE
+// ====================
+
+const cashBalance =
+
+totalDeposit
+
+-
+
+(foodExpense + fixedExpense);
+
+setText(
+
+cashBalanceText,
+
+cashBalance.toFixed(2)
+
++ ' ৳'
+
+);
+
+// ====================
+// TODAY MENU
+// ====================
+
+const today =
+
+new Date()
+
+.toLocaleDateString(
+
+'en-US',
+
+{ weekday:'long' }
+
+);
+
+let menuFound = false;
+
+menuSnapshot.forEach(
+
+(menuDoc)=>{
+
+const menu =
+
+menuDoc.data();
+
+if(
+
+menu.day ===
+
+today
+
+){
+
+menuFound = true;
+
+setText(
+
+todayBreakfast,
+
+menu.breakfast ||
+
+'No Menu'
+
+);
+
+setText(
+
+todayLunch,
+
+menu.lunch ||
+
+'No Menu'
+
+);
+
+setText(
+
+todayDinner,
+
+menu.dinner ||
+
+'No Menu'
+
+);
+
+}
+
+}
+
+);
+
+if(!menuFound){
+
+setText(
+
+todayBreakfast,
+
+'No Menu'
+
+);
+
+setText(
+
+todayLunch,
+
+'No Menu'
+
+);
+
+setText(
+
+todayDinner,
+
+'No Menu'
+
+);
+
+}
+
+
+// ====================
+// RECENT ACTIVITY
+// ====================
+
+if(activityList){
+
+activityList.innerHTML =
+
+`
+
+<div class="menu-item">
+
+✅ Dashboard Loaded
+
+<br>
+
+🕒
+
+${new Date().toLocaleString()}
+
+</div>
+
+<div class="menu-item">
+
+👥 Members :
+
+${memberSnapshot.size}
+
+</div>
+
+<div class="menu-item">
+
+🍽 Meals :
+
+${totalMeals.toFixed(1)}
+
+</div>
+
+<div class="menu-item">
+
+💰 Expense :
+
+${foodExpense.toFixed(2)} ৳
+
+</div>
+
+`;
+
+}
+
+
+// ====================
+// DEBUG
+// ====================
+
+console.log({
+
+members:
+
+memberSnapshot.size,
+
+meals:
+
+totalMeals,
+
+foodExpense,
+
+fixedExpense,
+
+currentDue,
+
+mealRateCents,
+
+cashBalance
+
+});
+
+}catch(error){
+
+console.error(
+
+error
+
+);
+
+if(
+
+typeof showToast
+
+===
+
+'function'
+
+){
+
+showToast(
+
+error.message,
+
+'error'
+
+);
+
+}
+
+}
+
+}
+
+// ====================
+// MESS INFORMATION
+// ====================
+
+async function loadMessInfo(){
+
+try{
+
+const requestUid = auth.currentUser?.uid;
+const requestGeneration = dashboardAuthGeneration;
+
+const docRef =
+
+doc(
+db,
+'settings',
+'mess_settings'
+);
+
+const docSnap =
+await getDoc(
+docRef
+);
+
+if(
+requestGeneration !== dashboardAuthGeneration ||
+auth.currentUser?.uid !== requestUid
+){
+return;
+}
+
+if(docSnap.exists()){
+
+const data =
+docSnap.data();
+
+setText(
+document.getElementById(
+'dashboardMessName'
+),
+data.messName ||
+'Smart Mess BD'
+);
+
+setText(
+document.getElementById(
+'dashboardAddress'
+),
+data.address ||
+''
+);
+
+setText(
+document.getElementById(
+'dashboardOwner'
+),
+data.adminName ||
+''
+);
+
+setText(
+document.getElementById(
+'dashboardMobile'
+),
+data.contactNumber ||
+''
+);
+
+if(
+data.logo &&
+document.getElementById(
+'dashboardLogo'
+)
+){
+
+document.getElementById(
+'dashboardLogo'
+).src =
+data.logo;
+
+}
+
+}
+
+}catch(error){
+
+console.error(
+error
+);
+
+}
+
+}
+
+
+// ====================
+// LOGOUT
+// ====================
+
+if(logoutBtn){
+
+logoutBtn.addEventListener(
+
+'click',
+
+async()=>{
+
+const confirmLogout =
+confirm(
+'Logout now?'
+);
+
+if(
+!confirmLogout
+){
+return;
+}
+
+try{
+
+await signOut(
+auth
+);
+
+localStorage.removeItem(
+'userRole'
+);
+
+localStorage.removeItem(
+'rememberUser'
+);
+
+sessionStorage.clear();
+
+window.location.href =
+'login.html';
+
+}catch(error){
+
+console.error(
+error
+);
+
+}
+
+}
+
+);
+
+}
+
+
+// ====================
+// DARK MODE
+// ====================
+
+const darkModeBtn =
+document.getElementById(
+'darkModeBtn'
+);
+
+if(darkModeBtn){
+
+darkModeBtn.addEventListener(
+
+'click',
+
+()=>{
+
+document.body.classList.toggle(
+'dark-mode'
+);
+
+localStorage.setItem(
+
+'darkMode',
+
+document.body.classList.contains(
+'dark-mode'
+)
+
+);
+
+}
+
+);
+
+}
+
+if(
+
+localStorage.getItem(
+'darkMode'
+)
+
+===
+
+'true'
+
+){
+
+document.body.classList.add(
+'dark-mode'
+);
+
+}
+
+
+// ====================
+// LIVE CLOCK
+// ====================
+
+setInterval(()=>{
+
+const now =
+new Date();
+
+const daysBn = [
+
+'রবিবার',
+'সোমবার',
+'মঙ্গলবার',
+'বুধবার',
+'বৃহস্পতিবার',
+'শুক্রবার',
+'শনিবার'
+
+];
+
+const daysEn = [
+
+'Sunday',
+'Monday',
+'Tuesday',
+'Wednesday',
+'Thursday',
+'Friday',
+'Saturday'
+
+];
+
+const dayIndex =
+now.getDay();
+
+setText(
+
+document.getElementById(
+'liveTime'
+),
+
+now.toLocaleTimeString(
+'en-US'
+)
+
+);
+
+setText(
+
+document.getElementById(
+'liveDate'
+),
+
+`${daysBn[dayIndex]}
+(${daysEn[dayIndex]})
+|
+${now.toLocaleDateString('en-GB')}`
+
+);
+
+},1000);
+
+
+const userRole =
+localStorage.getItem(
+"userRole"
+);
+
+if(
+
+userRole ===
+"member"
+
+){
+
+document.getElementById(
+"cashBalanceCard"
+)?.remove();
+
+document.getElementById(
+"mealRateCard"
+)?.remove();
+
+document.getElementById(
+"dueCard"
+)?.remove();
+
+}
+// ====================
+// INITIALIZE
+// ====================
+
+function clearDashboardAccountCache(){
+const keys = [
+  'userRole',
+  'userStatus',
+  'username',
+  'messId',
+  'accountType',
+  'memberId',
+  'loginTime'
+];
+
+keys.forEach((key)=>{
+  sessionStorage.removeItem(key);
+  localStorage.removeItem(key);
+});
+}
+
+function isCurrentDashboardUser(generation, uid){
+return generation === dashboardAuthGeneration
+  && auth.currentUser?.uid === uid;
+}
+
+const stopDashboardAuthListener = onAuthStateChanged(auth, async(user)=>{
+const generation = ++dashboardAuthGeneration;
+document.body.classList.add('dashboard-auth-pending');
+
+if(dashboardRefreshTimer){
+  clearInterval(dashboardRefreshTimer);
+  dashboardRefreshTimer = null;
+}
+
+if(!user?.emailVerified){
+  clearDashboardAccountCache();
+  window.location.replace('login.html');
+  return;
+}
+
+try{
+  const profileSnapshot = await getDoc(doc(db, 'users', user.uid));
+  if(!isCurrentDashboardUser(generation, user.uid)){
+    return;
+  }
+
+  if(!profileSnapshot.exists()){
+    throw new Error('Account profile not found. Contact your administrator.');
+  }
+
+  const profile = profileSnapshot.data();
+  if(
+    typeof profile.email !== 'string' ||
+    profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase() ||
+    typeof profile.messId !== 'string' ||
+    !profile.messId.trim()
+  ){
+    throw new Error('Account profile does not match the signed-in account.');
+  }
+
+  if(profile.accountType === 'mess_member'){
+    window.location.replace('pages/members/dashboard.html');
+    return;
+  }
+
+  if(profile.status === 'disabled'){
+    await signOut(auth);
+    clearDashboardAccountCache();
+    window.location.replace('login.html');
+    return;
+  }
+
+  const storedAccount = {
+    userRole: profile.role,
+    userStatus: profile.status || 'active',
+    username: profile.username || user.email,
+    messId: profile.messId,
+    accountType: profile.accountType || 'user',
+    ...(profile.memberId ? {memberId: profile.memberId} : {})
+  };
+  Object.entries(storedAccount).forEach(([key, value])=>{
+    sessionStorage.setItem(key, value);
+    localStorage.setItem(key, value);
+  });
+
+  for(const id of ['usersMenu', 'settingsMenu']){
+    document.getElementById(id)?.classList.toggle('d-none', profile.role !== 'admin');
+  }
+  document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', profile.role === 'member');
+
+  document.body.classList.remove('dashboard-auth-pending');
+  loadDashboard();
+  loadMessInfo();
+  if(typeof window.loadActivities === 'function'){
+    window.loadActivities().catch((error)=>{
+      console.error('Activity load failed:', error);
+    });
+  }
+  document.body.classList.remove('dashboard-auth-pending');
+  dashboardRefreshTimer = setInterval(()=>{
+    if(auth.currentUser?.uid === user.uid){
+      loadDashboard();
+    }
+  },30000);
+}catch(error){
+  if(!isCurrentDashboardUser(generation, user.uid)){
+    return;
+  }
+  console.error('Dashboard access check failed:', error);
+  clearDashboardAccountCache();
+  if(typeof showToast === 'function'){
+    showToast(error.message || 'Dashboard access could not be verified.', 'error');
+  }
+  window.location.replace('login.html');
+}
+});
+
+window.addEventListener('pagehide', ()=>{
+  stopDashboardAuthListener();
+  if(dashboardRefreshTimer){
+    clearInterval(dashboardRefreshTimer);
+  }
+}, {once:true});
+
+console.log(
+'Smart Mess BD Dashboard Enterprise Loaded'
+);

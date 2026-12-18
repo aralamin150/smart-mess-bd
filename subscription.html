@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription | Smart Mess BD</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/darkmode.css">
+  <link rel="stylesheet" href="assets/css/responsive.css">
+  <style>
+    body{background:#f6f8fb;color:#172033}.subscription-shell{max-width:1180px;margin:0 auto;padding:28px 16px 60px}.subscription-hero{background:linear-gradient(135deg,#001f3f,#008f4c);color:#fff;border-radius:24px;padding:28px;margin-bottom:24px}.subscription-hero h1{font-weight:800}.subscription-card{background:#fff;border:1px solid #e3e8ef;border-radius:18px;padding:22px;height:100%;box-shadow:0 8px 22px rgba(15,23,42,.06)}.subscription-card.featured{border:2px solid #008f4c;box-shadow:0 12px 28px rgba(0,143,76,.14)}.subscription-card ul{padding-left:20px}.subscription-card li{margin:.55rem 0}.status-pill{display:inline-flex;align-items:center;border-radius:999px;padding:5px 12px;background:#dcfce7;color:#166534;font-weight:700}.status-pill.warning{background:#fef3c7;color:#92400e}.subscription-note{background:#fff8e1;border-left:4px solid #f59e0b;padding:14px 16px;border-radius:10px}.subscription-table{width:100%;border-collapse:collapse}.subscription-table th,.subscription-table td{padding:12px;border-bottom:1px solid #e5e7eb;text-align:left}.subscription-table th{font-size:.85rem;color:#526070;text-transform:uppercase;letter-spacing:.04em}@media(max-width:700px){.subscription-shell{padding:16px 12px 40px}.subscription-hero{padding:22px 18px}.subscription-table{font-size:.9rem;display:block;overflow-x:auto;white-space:nowrap}}
+  </style>
+</head>
+<body>
+  <main class="subscription-shell">
+    <section class="subscription-hero" aria-labelledby="subscriptionTitle">
+      <div class="d-flex flex-wrap justify-content-between gap-3 align-items-start">
+        <div><p class="mb-2 opacity-75">Smart Mess BD account center</p><h1 id="subscriptionTitle" class="h2 mb-2">Subscription &amp; plan</h1><p id="subscriptionIntro" class="mb-0">Checking your Mess subscription…</p></div>
+        <a class="btn btn-light" href="admin-dashboard.html">Admin Dashboard</a>
+      </div>
+    </section>
+
+    <div id="subscriptionState" class="alert alert-info" role="status">Verifying account access…</div>
+    <section id="subscriptionContent" hidden>
+      <div class="row g-3 mb-4">
+        <div class="col-md-4"><div class="subscription-card"><small class="text-muted">Current plan</small><h2 id="currentPlan" class="h3 mt-2">—</h2><span id="subscriptionStatus" class="status-pill">—</span></div></div>
+        <div class="col-md-4"><div class="subscription-card"><small class="text-muted">Renewal / expiry</small><h2 id="subscriptionExpiry" class="h4 mt-2">—</h2><p id="subscriptionExpiryNote" class="mb-0 text-muted">No billing action is taken here.</p></div></div>
+        <div class="col-md-4"><div class="subscription-card"><small class="text-muted">Mess</small><h2 id="subscriptionMess" class="h4 mt-2">—</h2><p id="subscriptionOwner" class="mb-0 text-muted">—</p></div></div>
+      </div>
+
+      <div class="subscription-note mb-4"><strong>Safe upgrade flow:</strong> this page does not collect card details or silently change access. Ask the Mess owner or support to approve a plan; the approved subscription record is then reflected here.</div>
+      <section aria-labelledby="plansTitle" class="mb-4"><h2 id="plansTitle" class="h4 mb-3">Available plans</h2><div class="row g-3">
+        <div class="col-md-4"><article class="subscription-card"><h3 class="h5">Starter</h3><p class="text-muted">For small Mess teams</p><ul><li>Member and meal records</li><li>Basic reports</li><li>Role-based access</li></ul><button class="btn btn-outline-success w-100" data-plan-request="Starter">Request Starter</button></article></div>
+        <div class="col-md-4"><article class="subscription-card featured"><h3 class="h5">Professional</h3><p class="text-muted">For active Mess operations</p><ul><li>All Starter features</li><li>Fund, deposits and expenses</li><li>Monthly close and audit history</li></ul><button class="btn btn-success w-100" data-plan-request="Professional">Request Professional</button></article></div>
+        <div class="col-md-4"><article class="subscription-card"><h3 class="h5">Enterprise</h3><p class="text-muted">For multiple Mess operations</p><ul><li>All Professional features</li><li>Priority onboarding</li><li>Tenant review and support</li></ul><button class="btn btn-outline-success w-100" data-plan-request="Enterprise">Contact support</button></article></div>
+      </div></section>
+      <section class="subscription-card mb-4" aria-labelledby="gatewayTitle"><h2 id="gatewayTitle" class="h5">Configured payment option</h2><p id="gatewaySummary" class="mb-1">No gateway has been configured by the administrator.</p><p id="gatewayInstructions" class="text-muted mb-0"></p></section>
+      <p id="subscriptionRequestMessage" class="alert alert-secondary" hidden></p>
+      <section class="subscription-card"><h2 class="h5">Feature availability</h2><div class="table-responsive"><table class="subscription-table"><thead><tr><th>Feature</th><th>Availability</th><th>Notes</th></tr></thead><tbody><tr><td>Meal entry and member selection</td><td>Active</td><td>Manager/Admin writes only</td></tr><tr><td>Fund and settlement ledger</td><td>Active</td><td>Verified actual payment required</td></tr><tr><td>Consumed-food cost</td><td>Not configured</td><td>Market purchases are not treated as consumed cost</td></tr><tr><td>Online payment checkout</td><td>Not enabled</td><td>No billing data is stored by this page</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+  <script type="module" src="assets/js/subscription.js"></script>
+  <script src="assets/js/sidebar.js" data-desktop-sidebar></script>
+  <script src="assets/js/display-controls.js"></script>
+</body>
+</html>

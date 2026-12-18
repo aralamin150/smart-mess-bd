@@ -1,0 +1,108 @@
+import { auth, db } from "../../firebase/firebase-config.js";
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc } from "../../firebase/tenant-data.js";
+
+const state = document.getElementById("adminState");
+const content = document.getElementById("adminContent");
+const setText = (id, value) => { const element = document.getElementById(id); if(element) element.textContent = value; };
+const month = `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,"0")}`;
+const money = (cents) => `${(Number(cents || 0) / 100).toFixed(2)} BDT`;
+const dateText = (value) => { const date = value?.toDate ? value.toDate() : new Date(value); return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(); };
+let adminUser = null;
+let tenantId = null;
+let plans = [];
+
+function showError(message){ state.className = "alert alert-danger"; state.textContent = message; }
+async function readCollection(name){
+  try{ return (await getDocs(collection(db, name))).docs.map((item)=>({id:item.id,...item.data()})); }
+  catch(error){ return { error: error.message || "Permission denied" }; }
+}
+function centsFromAmount(value){
+  const number = Number(value);
+  if(!Number.isFinite(number) || number < 0 || number > 90071992547409.91) throw new Error("Enter a valid amount.");
+  const cents = Math.round(number * 100);
+  if(!Number.isSafeInteger(cents)) throw new Error("Amount is outside the supported range.");
+  return cents;
+}
+function idFromName(name){ return String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `plan-${Date.now()}`; }
+function statusMessage(id, message, error = false){ const element = document.getElementById(id); if(element){ element.textContent = message; element.className = `small mt-2 ${error ? "text-danger" : "text-success"}`; } }
+
+async function loadPlans(){
+  const snapshot = await getDocs(collection(db, "subscriptionPlans"));
+  plans = snapshot.docs.map((item)=>({id:item.id,...item.data()}));
+  const rows = document.getElementById("planRows");
+  const select = document.getElementById("paymentPlan");
+  rows.innerHTML = plans.length ? plans.map((plan)=>`<tr><td>${String(plan.name).replaceAll("<", "&lt;")}</td><td>${money(plan.priceCents)}</td><td><span class="badge ${plan.enabled ? "text-bg-success" : "text-bg-secondary"}">${plan.enabled ? "Enabled" : "Disabled"}</span></td></tr>`).join("") : '<tr><td colspan="3">No plans configured yet.</td></tr>';
+  select.innerHTML = plans.filter((plan)=>plan.enabled).map((plan)=>`<option value="${plan.id}">${String(plan.name).replaceAll("<", "&lt;")} — ${money(plan.priceCents)}</option>`).join("");
+}
+async function loadGateway(){
+  const snapshot = await getDoc(doc(db, "subscriptionSettings", "config"));
+  if(!snapshot.exists()) return;
+  const data = snapshot.data();
+  for(const [id, value] of [["gatewayProvider",data.provider],["gatewayMode",data.mode],["gatewayMerchant",data.merchantName],["gatewayMerchantId",data.merchantId],["gatewayPublicKey",data.publicKey],["gatewayAccount",data.accountNumber],["gatewayInstructions",data.instructions]]){
+    const element = document.getElementById(id); if(element && value != null) element.value = value;
+  }
+  document.getElementById("gatewayEnabled").checked = data.enabled === true;
+}
+async function loadPayments(){
+  const payments = await readCollection("subscriptionPayments");
+  const rows = document.getElementById("paymentRows");
+  if(!Array.isArray(payments)){ rows.innerHTML = '<tr><td colspan="6">Payment records unavailable.</td></tr>'; return; }
+  rows.innerHTML = payments.length ? payments.sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||""))).map((payment)=>`<tr><td>${String(payment.reference||"").replaceAll("<","&lt;")}</td><td>${String(payment.planName||payment.planId||"").replaceAll("<","&lt;")}</td><td>${money(payment.amountCents)}</td><td>${String(payment.provider||"manual")}</td><td><span class="badge text-bg-${payment.status === "approved" ? "success" : payment.status === "rejected" ? "danger" : "warning"}">${payment.status}</span></td><td>${payment.status === "pending" ? `<select class="form-select form-select-sm payment-status" data-payment-id="${payment.id}"><option value="pending">Pending</option><option value="approved">Approve</option><option value="rejected">Reject</option></select>` : "—"}</td></tr>`).join("") : '<tr><td colspan="6">No payment records.</td></tr>';
+  rows.querySelectorAll(".payment-status").forEach((select)=>select.addEventListener("change", async()=>{
+    try{ await updateDoc(doc(db, "subscriptionPayments", select.dataset.paymentId), { status:select.value, reviewedAt:serverTimestamp(), reviewedBy:adminUser.uid, updatedAt:serverTimestamp() }); statusMessage("paymentStatus", "Payment status updated."); await loadPayments(); }
+    catch(error){ statusMessage("paymentStatus", error.message || "Payment status update failed.", true); }
+  }));
+}
+function bindControls(){
+  document.getElementById("paymentPlan").addEventListener("change",()=>{
+    const plan = plans.find((item)=>item.id === document.getElementById("paymentPlan").value);
+    if(plan) document.getElementById("paymentAmount").value = (Number(plan.priceCents || 0) / 100).toFixed(2);
+  });
+  document.getElementById("planForm").addEventListener("submit", async(event)=>{
+    event.preventDefault();
+    try{
+      const name = document.getElementById("planName").value.trim();
+      const planId = idFromName(name);
+      const existing = plans.find((plan)=>plan.id === planId);
+      const data = { planId, messId:tenantId, name, description:document.getElementById("planDescription").value.trim(), priceCents:centsFromAmount(document.getElementById("planPrice").value), currency:"BDT", billingInterval:document.getElementById("planInterval").value, trialDays:Number(document.getElementById("planTrial").value || 0), graceDays:0, enabled:document.getElementById("planEnabled").checked, features:document.getElementById("planFeatures").value.split(/\r?\n/).map((item)=>item.trim()).filter(Boolean), createdAt:existing?.createdAt || serverTimestamp(), updatedAt:serverTimestamp(), updatedBy:adminUser.uid };
+      await setDoc(doc(db, "subscriptionPlans", planId), data, { merge:false });
+      statusMessage("planStatus", "Plan saved."); event.target.reset(); document.getElementById("planEnabled").checked = true; await loadPlans();
+    }catch(error){ statusMessage("planStatus", error.message || "Plan could not be saved.", true); }
+  });
+  document.getElementById("gatewayForm").addEventListener("submit", async(event)=>{
+    event.preventDefault();
+    try{
+      await setDoc(doc(db, "subscriptionSettings", "config"), { messId:tenantId, provider:document.getElementById("gatewayProvider").value, mode:document.getElementById("gatewayMode").value, enabled:document.getElementById("gatewayEnabled").checked, merchantName:document.getElementById("gatewayMerchant").value.trim(), merchantId:document.getElementById("gatewayMerchantId").value.trim(), publicKey:document.getElementById("gatewayPublicKey").value.trim(), accountNumber:document.getElementById("gatewayAccount").value.trim(), instructions:document.getElementById("gatewayInstructions").value.trim(), secretConfigured:false, updatedAt:serverTimestamp(), updatedBy:adminUser.uid }, { merge:false });
+      statusMessage("gatewayStatus", "Gateway settings saved. No secret key was stored.");
+    }catch(error){ statusMessage("gatewayStatus", error.message || "Gateway settings could not be saved.", true); }
+  });
+  document.getElementById("paymentForm").addEventListener("submit", async(event)=>{
+    event.preventDefault();
+    try{
+      const plan = plans.find((item)=>item.id === document.getElementById("paymentPlan").value);
+      if(!plan) throw new Error("Select an enabled plan.");
+      const paymentId = `${Date.now()}-${crypto.randomUUID().slice(0,8)}`;
+      await setDoc(doc(db, "subscriptionPayments", paymentId), { paymentId, messId:tenantId, planId:plan.id, planName:plan.name, amountCents:centsFromAmount(document.getElementById("paymentAmount").value), currency:"BDT", provider:document.getElementById("paymentProvider").value, method:document.getElementById("paymentProvider").value, reference:document.getElementById("paymentReference").value.trim(), status:"pending", payerUid:adminUser.uid, payerEmail:adminUser.email, paidAt:null, reviewedAt:null, reviewedBy:null, notes:document.getElementById("paymentNotes").value.trim(), createdAt:serverTimestamp(), updatedAt:serverTimestamp() });
+      statusMessage("paymentStatus", "Pending payment record added."); event.target.reset(); await loadPayments();
+    }catch(error){ statusMessage("paymentStatus", error.message || "Payment record could not be added.", true); }
+  });
+}
+
+onAuthStateChanged(auth, async(user)=>{
+  if(!user){ showError("Sign in with an approved administrator account."); return; }
+  try{
+    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+    if(!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
+    const profile = profileSnapshot.data();
+    if(profile.role !== "admin" || profile.status === "disabled") throw new Error("This page is restricted to an active Mess Admin.");
+    adminUser = user; tenantId = profile.messId;
+    const [members, meals, expenses, funds, deposits, audits] = await Promise.all([readCollection("members"),readCollection("meals"),readCollection("expenses"),readCollection("fundTransactions"),readCollection("deposits"),readCollection("membershipAudit")]);
+    const rows = [["Members",members,(value)=>value.filter((item)=>!item.status||!["inactive","disabled"].includes(String(item.status).toLowerCase())).length],["Meals this month",meals,(value)=>value.filter((item)=>String(item.date||"").startsWith(month)).length],["Active expenses",expenses,(value)=>value.filter((item)=>String(item.status||"active").toLowerCase()!=="void").length],["Fund transactions",funds,(value)=>value.length],["Deposits",deposits,(value)=>value.length]];
+    setText("metricMembers",Array.isArray(members)?rows[0][2](members):"Unavailable"); setText("metricMeals",Array.isArray(meals)?rows[1][2](meals):"Unavailable"); setText("metricExpenses",Array.isArray(expenses)?rows[2][2](expenses):"Unavailable"); setText("metricFund",Array.isArray(funds)?funds.length:"Unavailable"); setText("adminGreeting",`${profile.username||profile.name||user.email} · ${profile.messId}`);
+    document.getElementById("healthRows").innerHTML = rows.map(([label,value,count])=>`<tr><td>${label}</td><td>${Array.isArray(value)?count(value):"—"}</td><td><span class="badge ${Array.isArray(value)?"text-bg-success":"text-bg-warning"}">${Array.isArray(value)?"Available":"Unavailable"}</span></td></tr>`).join("");
+    const activity = document.getElementById("activityList");
+    if(Array.isArray(audits)&&audits.length){ audits.sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||""))); activity.innerHTML=audits.slice(0,6).map((item)=>`<div class="activity-item"><strong>${String(item.action||"Activity").replaceAll("<","&lt;")}</strong><br><small class="text-muted">${String(item.recordId||"").replaceAll("<","&lt;")} · ${dateText(item.createdAt)}</small></div>`).join(""); } else activity.textContent="No recent audited activity available.";
+    bindControls(); await loadPlans(); await loadGateway(); await loadPayments(); state.hidden=true; content.hidden=false;
+  }catch(error){ showError(error.message||"Admin dashboard could not be loaded."); }
+});

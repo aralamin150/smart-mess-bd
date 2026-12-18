@@ -1,0 +1,109 @@
+(function(){
+  const script = document.currentScript;
+  const desktopSidebar = script.hasAttribute('data-desktop-sidebar');
+  const appRoot = new URL('../../', script.src);
+  const mobileLayout = window.matchMedia('(max-width: 991.98px)');
+  const items = [
+    ['🏠 Dashboard', 'dashboard.html'],
+    ['👥 Members', 'pages/members/members.html'],
+    ['🍛 Meals', 'pages/meals/meals.html'],
+    ['💰 Expenses', 'pages/expenses/expenses.html'],
+    ['📄 Bills', 'pages/reports/Bills.html'],
+    ['📊 Reports', 'pages/reports/reports.html'],
+    ['💳 Deposit', 'pages/deposits/deposit.html'],
+    ['🍽️ Menu', 'pages/menu/menu.html'],
+    ['🔐 Users', 'pages/users/users.html', 'usersMenu'],
+    ['⚙️ Settings', 'pages/settings/settings.html', 'settingsMenu'],
+    ['👨‍💻 Developer', 'developer.html']
+  ];
+  const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole');
+  if(!desktopSidebar && !role){
+    return;
+  }
+
+  const header = document.createElement('div');
+  header.className = 'mobile-navbar';
+  header.innerHTML = `
+    <span>Smart Mess BD</span>
+    <button type="button" id="menuBtn" aria-controls="sidebar" aria-expanded="false">
+      <span aria-hidden="true">☰</span> Menu
+    </button>
+  `;
+  const sidebar = document.createElement('dialog');
+  sidebar.id = 'sidebar';
+  sidebar.className = 'sidebar';
+  sidebar.setAttribute('aria-label', 'Main navigation');
+  sidebar.innerHTML = `
+    <button type="button" class="sidebar-close btn btn-outline-light" aria-label="Close navigation">×</button>
+    <div class="logo-section text-center">
+      <img class="mb-3 logo" width="90" alt="">
+      <h3>Smart Mess BD</h3>
+      <p>Professional Cloud ERP</p>
+    </div>
+    <nav aria-label="Main">
+      <ul class="nav flex-column mt-4"></ul>
+    </nav>
+  `;
+  sidebar.querySelector('img').src = new URL('assets/images/logo.png', appRoot);
+  const links = sidebar.querySelector('ul');
+  for(const [label, path, adminMenuId] of items){
+    const item = document.createElement('li');
+    item.className = 'nav-item';
+    if(adminMenuId){
+      item.id = adminMenuId;
+      item.classList.toggle('d-none', role !== 'admin');
+    }
+    const link = document.createElement('a');
+    link.className = 'nav-link';
+    link.href = new URL(path, appRoot);
+    link.textContent = label;
+    if(link.pathname === location.pathname){
+      link.classList.add('active');
+      link.setAttribute('aria-current', 'page');
+    }
+    item.append(link);
+    links.append(item);
+  }
+  document.body.prepend(header, sidebar);
+
+  const menuButton = header.querySelector('button');
+  const closeButton = sidebar.querySelector('button');
+  function setMenuOpen(open){
+    if(open){
+      sidebar.showModal();
+      closeButton.focus();
+    }else{
+      sidebar.close();
+    }
+    menuButton.setAttribute('aria-expanded', String(open));
+    document.body.classList.toggle('mobile-menu-open', open);
+  }
+
+  function syncLayout(){
+    setMenuOpen(false);
+    if(desktopSidebar && !mobileLayout.matches){
+      sidebar.show();
+    }
+  }
+
+  menuButton.addEventListener('click', ()=>setMenuOpen(true));
+  closeButton.addEventListener('click', ()=>setMenuOpen(false));
+  sidebar.addEventListener('cancel', (event)=>{
+    event.preventDefault();
+    setMenuOpen(false);
+  });
+  sidebar.addEventListener('click', (event)=>{
+    if(!mobileLayout.matches){
+      return;
+    }
+    const { left, right, top, bottom } = sidebar.getBoundingClientRect();
+    const outside = event.target === sidebar &&
+      (event.clientX < left || event.clientX > right ||
+       event.clientY < top || event.clientY > bottom);
+    if(outside || event.target.closest('a')){
+      setMenuOpen(false);
+    }
+  });
+  mobileLayout.addEventListener('change', syncLayout);
+  syncLayout();
+})();

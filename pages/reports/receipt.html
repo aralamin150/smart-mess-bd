@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta
+name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>
+
+Deposit Receipt
+
+</title>
+
+<style>
+
+*{
+
+margin:0;
+padding:0;
+box-sizing:border-box;
+
+}
+
+body{
+
+font-family:monospace;
+
+background:#ffffff;
+
+padding:10px;
+
+}
+
+.receipt{
+
+width:300px;
+
+margin:auto;
+
+padding:10px;
+
+border:1px dashed #000;
+
+}
+
+.center{
+
+text-align:center;
+
+}
+
+.line{
+
+border-top:1px dashed #000;
+
+margin:8px 0;
+
+}
+
+.row{
+
+display:flex;
+
+justify-content:space-between;
+
+margin:4px 0;
+
+font-size:14px;
+
+}
+
+.title{
+
+font-size:18px;
+
+font-weight:bold;
+
+}
+
+.small{
+
+font-size:12px;
+
+}
+
+.btn-area{
+
+text-align:center;
+
+margin-top:20px;
+
+}
+
+button{
+
+padding:8px 20px;
+
+margin:5px;
+
+cursor:pointer;
+
+}
+
+@media print{
+
+button{
+
+display:none;
+
+}
+
+body{
+
+padding:0;
+
+}
+
+.receipt{
+
+border:none;
+
+width:58mm;
+
+}
+
+}
+
+</style>
+
+<link rel="stylesheet" href="../../assets/css/responsive.css">
+</head>
+
+<body>
+
+<div class="receipt">
+
+<div class="center">
+
+<div class="title">
+
+SMART MESS BD
+
+</div>
+
+<div>
+
+Deposit Receipt
+
+</div>
+
+<div class="small">
+
+Enterprise v5.3
+
+</div>
+
+</div>
+
+<div class="line"></div>
+
+<div class="row">
+
+<span>
+
+Receipt
+
+</span>
+
+<span id="receiptNo">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+TRX No
+
+</span>
+
+<span id="trxNo">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Date
+
+</span>
+
+<span id="receiptDate">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Time
+
+</span>
+
+<span id="receiptTime">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="line"></div>
+
+<div class="row">
+
+<span>
+
+Member
+
+</span>
+
+<span id="member">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Method
+
+</span>
+
+<span id="method">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+TRX ID
+
+</span>
+
+<span id="trxid">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="line"></div>
+
+<div class="row">
+
+<span>
+
+Previous Due
+
+</span>
+
+<span id="previousDue">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Deposit
+
+</span>
+
+<span id="amount">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Advance
+
+</span>
+
+<span id="advance">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="row">
+
+<span>
+
+Current Due
+
+</span>
+
+<span id="currentDue">
+
+Loading...
+
+</span>
+
+</div>
+
+<div class="line"></div>
+
+<div class="center">
+
+<span id="receiptStatus">Loading...</span>
+
+</div>
+
+<div class="line"></div>
+
+<div class="center">
+
+<div id="qrCode">
+
+<div id="qrcode"></div>
+
+</div>
+
+</div>
+
+<div class="line"></div>
+
+<div class="center">
+
+THANK YOU
+
+<br><br>
+
+Smart Mess BD ERP
+
+<br>
+
+Developer
+
+<br>
+
+Md. Alamin Hossain
+
+</div>
+
+</div>
+
+<div class="btn-area">
+
+<button onclick="window.print()">
+
+🖨 Print
+
+</button>
+
+<button onclick="history.back()">
+
+⬅ Back
+
+</button>
+
+</div>
+
+<script
+type="module"
+src="../../assets/js/receipt.js">
+
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+<script src="../../assets/js/language.js"></script>
+
+<script src="../../assets/js/display-controls.js"></script>
+<script type="module" src="../../assets/js/report-export.js"></script>
+</body>
+
+</html>

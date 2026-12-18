@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Monthly Close | Smart Mess BD</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <style>@media print{body{background:#fff}.container{max-width:none!important}.card{box-shadow:none!important}.btn,.form-check{display:none!important}input{border:0!important;padding:0!important}}</style>
+</head>
+<body>
+  <main class="container py-4" style="max-width:1200px">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+      <div><h1 class="h3 mb-1" data-lang="Monthly Close">Monthly Close</h1><p class="text-muted mb-0" data-lang="Review balances, record confirmed charges, and carry balances into the next month.">Review balances, record confirmed charges, and carry balances into the next month.</p></div>
+      <div class="d-flex gap-2"><button id="reloadMonth" class="btn btn-outline-secondary" type="button">Reload month</button><button class="btn btn-outline-secondary" type="button" onclick="window.print()" data-lang="Print">Print</button><a class="btn btn-outline-success" href="reports.html" data-lang="Back to Reports">Back to Reports</a></div>
+    </div>
+    <div id="closeStatus" class="alert d-none" role="status"></div>
+    <section class="card shadow-sm mb-4"><div class="card-body">
+      <div class="row g-3 align-items-end">
+        <div class="col-sm-5 col-md-4"><label for="closeMonth" class="form-label" data-lang="Accounting month">Accounting month</label><input id="closeMonth" type="month" class="form-control" required></div>
+      <div class="col-sm-7 col-md-8"><div id="periodState" class="fw-semibold" data-lang="Select a month to review its close status.">Select a month to review its close status.</div><p id="closeBaseline" class="small text-muted mb-0"></p></div>
+      </div>
+    </div></section>
+    <div class="alert alert-warning"><strong data-lang="Manager confirmation required">Manager confirmation required</strong><br><span>Enter a confirmed charge for every member, including zero when appropriate. Opening balances come from the previous closed snapshot when available. For blank opening balances, enter amounts verified against your historical records. Food bills require a verified consumed-food ledger.</span></div>
+    <section class="card shadow-sm mb-4"><div class="card-header fw-semibold" data-lang="Member balances">Member balances</div><div class="table-responsive">
+      <table class="table table-striped align-middle mb-0"><thead><tr><th data-lang="Member">Member</th><th data-lang="Opening due (৳)">Opening due (৳)</th><th data-lang="Opening credit (৳)">Opening credit (৳)</th><th data-lang="Confirmed charge (৳)">Confirmed charge (৳)</th><th data-lang="Paid deposits (৳)">Paid deposits (৳)</th><th data-lang="Carry-forward due (৳)">Carry-forward due (৳)</th><th data-lang="Carry-forward credit (৳)">Carry-forward credit (৳)</th></tr></thead><tbody id="closeMembers"><tr><td colspan="7" class="text-center text-muted" data-lang="Choose a month to load member balances.">Choose a month to load member balances.</td></tr></tbody></table>
+    </div></section>
+    <section class="card shadow-sm mb-4"><div class="card-body">
+      <h2 class="h5" data-lang="Period summary">Period summary</h2><p id="periodSummary" class="mb-0 text-muted" data-lang="Period data will appear after selecting a month.">Period data will appear after selecting a month.</p>
+    </div></section>
+    <div class="form-check mb-3"><input id="openingConfirmed" class="form-check-input" type="checkbox"><label for="openingConfirmed" class="form-check-label" data-lang="I verified opening balances and each member’s confirmed charge for this month.">I verified opening balances and each member’s confirmed charge for this month.</label></div>
+    <div class="d-flex flex-wrap gap-2 mb-4"><button id="closeButton" class="btn btn-success" type="button" disabled data-lang="Close month and carry balances forward">Close month and carry balances forward</button><button id="reopenButton" class="btn btn-outline-danger" type="button" hidden data-lang="Reopen with reason">Reopen with reason</button></div>
+    <section class="card shadow-sm"><div class="card-header fw-semibold" data-lang="Close history">Close history</div><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th data-lang="Date">Date</th><th data-lang="Action">Action</th><th data-lang="Version">Version</th><th data-lang="Manager">Manager</th><th data-lang="Reason">Reason</th></tr></thead><tbody id="closeHistory"><tr><td colspan="5" class="text-muted" data-lang="No history loaded.">No history loaded.</td></tr></tbody></table></div></section>
+  </main>
+  <script type="module" src="../../assets/js/monthly-close.js"></script>
+  <script src="../../assets/js/language.js"></script>
+</body>
+</html>

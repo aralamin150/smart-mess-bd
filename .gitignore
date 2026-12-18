@@ -1,0 +1,11 @@
+﻿node_modules/
+.env
+.env.*
+!.env.example
+.firebase/
+.DS_Store
+*.log
+service-account*.json
+*-service-account*.json
+help/~$*
+assets/js/New Text Document.txt

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Mess BD Enterprise Member Report v5.0</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+body{background:#edf2f7;font-family:Segoe UI}
+.header{background:linear-gradient(90deg,#00834a,#012b52);color:#fff;padding:20px}
+.wrap{max-width:1400px;margin:auto}
+.navbtns a,.navbtns button{margin:3px}
+.panel{background:#fff;border-radius:18px;padding:20px;margin:18px 0;box-shadow:0 5px 20px rgba(0,0,0,.08)}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.cardx{padding:15px;border-radius:12px;color:#fff;background:linear-gradient(90deg,#00834a,#012b52);text-align:center}
+.footer{background:#012b52;color:#fff;text-align:center;padding:20px}
+@media(max-width:768px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media print{.noprint{display:none}}
+</style>
+<link rel="stylesheet" href="../../assets/css/responsive.css">
+</head>
+<body>
+<div class="header">
+<div class="wrap d-flex justify-content-between">
+<div><h2>👤 Smart Mess BD</h2><div>Enterprise Member Report v5.0</div></div>
+<div class="text-end">
+<div id="datetime"></div>
+<div>System Generated Report</div>
+</div>
+</div>
+</div>
+
+<div class="wrap">
+<div class="panel noprint">
+<div class="navbtns">
+<a href="../../index.html" class="btn btn-success">
+    🏠 Home
+</a>
+<button class="btn btn-primary" onclick="history.back()">⬅ Back</button>
+<a href="../../index.html" class="btn btn-info">
+    📊 Dashboard
+</a>
+<a class="btn btn-warning" href="../reports/reports.html">📑 Reports</a>
+<a class="btn btn-secondary" href="../members/members.html">👥 Members</a>
+<a class="btn btn-dark" href="../settings/settings.html">⚙ Settings</a>
+<a href="../../developer.html" class="btn btn-dark">
+    👨‍💻 Developer
+</a>
+</div>
+</div>
+
+<div class="panel">
+<div class="row">
+<div class="col-md-8">
+<select id="memberSelect" class="form-select">
+<option>Select Member</option>
+</select>
+</div>
+<div class="col-md-4">
+<button id="loadReportBtn" class="btn btn-success w-100">Generate Report</button>
+</div>
+</div>
+</div>
+
+<div id="memberReportResult" class="panel">
+<div class="cards">
+<div class="cardx"><small>Total Meals</small><h3 id="rMeals">0</h3></div>
+<div class="cardx"><small>Food Bill</small><h3 id="rFoodBill">0</h3></div>
+<div class="cardx"><small>Fixed Bill</small><h3 id="rFixedBill">0</h3></div>
+<div class="cardx"><small>Final Due</small><h3 id="rFinalDue">0</h3></div>
+</div>
+
+<h4 class="mt-4">Member Information</h4>
+<table class="table table-bordered">
+<tr><th>Name</th><td id="rName"></td><th>Mobile</th><td id="rMobile"></td></tr>
+<tr><th>Room</th><td id="rRoom"></td><th>Rent</th><td id="rRent"></td></tr>
+<tr><th>Advance</th><td id="rAdvance"></td><th>Previous Due</th><td id="rDue"></td></tr>
+<tr><th>Bua Bill</th><td id="rBua"></td><th>Status</th><td>Active</td></tr>
+</table>
+
+<div class="noprint">
+<button id="printMemberBtn" onclick="window.print()" class="btn btn-primary">🖨 Print</button>
+<button class="btn btn-danger">📄 PDF</button>
+<button class="btn btn-success">📊 Excel</button>
+<a id="invoiceBtn" class="btn btn-warning">🧾 Invoice</a>
+</div>
+
+<hr>
+<p>Generated Date: <span id="gdate"></span></p>
+<p>Generated Time: <span id="gtime"></span></p>
+<p><b>Mess Manager Signature</b></p>
+<p>__________________________</p>
+</div>
+</div>
+
+<div class="footer">
+Smart Mess BD Professional Cloud ERP<br>
+Md. Alamin Hossain | 01799750350 | alaminttg@gmail.com
+</div>
+
+<script>
+const d=new Date();
+datetime.innerHTML=d.toLocaleString();
+gdate.innerHTML=d.toLocaleDateString();
+gtime.innerHTML=d.toLocaleTimeString();
+</script>
+<script type="module" src="../../assets/js/member-report.js"></script>
+
+<script src="../../assets/js/language.js"></script>
+
+<script src="../../assets/js/display-controls.js"></script>
+<script type="module" src="../../assets/js/report-export.js"></script>
+</body>
+</html>

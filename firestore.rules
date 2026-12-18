@@ -1,0 +1,2401 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function maxSupportedFundCents() {
+      return 9007199254740991;
+    }
+
+    function profilePath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function fundTransactionPath(messId, transactionId) {
+      return /databases/$(database)/documents/messes/$(messId)/fundTransactions/$(transactionId);
+    }
+
+    function fundReconciliationPath(messId, reconciliationId) {
+      return /databases/$(database)/documents/messes/$(messId)/fundReconciliations/$(reconciliationId);
+    }
+
+    function subscriptionPlanPath(messId, planId) {
+      return /databases/$(database)/documents/messes/$(messId)/subscriptionPlans/$(planId);
+    }
+
+    function subscriptionSettingsPath(messId) {
+      return /databases/$(database)/documents/messes/$(messId)/subscriptionSettings/config;
+    }
+
+    function subscriptionPaymentPath(messId, paymentId) {
+      return /databases/$(database)/documents/messes/$(messId)/subscriptionPayments/$(paymentId);
+    }
+
+    function validSubscriptionPlan(messId, planId, data, isCreate) {
+      return data.keys().hasOnly([
+          'planId', 'messId', 'name', 'description', 'priceCents', 'currency',
+          'billingInterval', 'trialDays', 'graceDays', 'enabled', 'features',
+          'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.planId == planId
+        && data.messId == messId
+        && data.name is string && data.name.trim().size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && data.priceCents is int && data.priceCents >= 0
+        && data.priceCents <= maxSupportedFundCents()
+        && data.currency == 'BDT'
+        && data.billingInterval in ['monthly', 'yearly', 'one_time']
+        && data.trialDays is int && data.trialDays >= 0 && data.trialDays <= 365
+        && data.graceDays is int && data.graceDays >= 0 && data.graceDays <= 90
+        && data.enabled is bool
+        && data.features is list && data.features.size() <= 30
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && (isCreate
+          ? data.createdAt == request.time
+          : data.createdAt == resource.data.createdAt);
+    }
+
+    function validSubscriptionSettings(messId, data) {
+      return data.keys().hasOnly([
+          'messId', 'provider', 'mode', 'enabled', 'merchantName', 'merchantId',
+          'publicKey', 'accountNumber', 'instructions', 'secretConfigured',
+          'updatedAt', 'updatedBy'
+        ])
+        && data.messId == messId
+        && data.provider in ['none', 'bkash', 'nagad', 'sslcommerz', 'stripe']
+        && data.mode in ['sandbox', 'live']
+        && data.enabled is bool
+        && data.merchantName is string && data.merchantName.size() <= 120
+        && data.merchantId is string && data.merchantId.size() <= 160
+        && data.publicKey is string && data.publicKey.size() <= 500
+        && data.accountNumber is string && data.accountNumber.size() <= 80
+        && data.instructions is string && data.instructions.size() <= 1000
+        && data.secretConfigured is bool
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function validSubscriptionPayment(messId, paymentId, data, isCreate) {
+      return data.keys().hasOnly([
+          'paymentId', 'messId', 'planId', 'planName', 'amountCents', 'currency',
+          'provider', 'method', 'reference', 'status', 'payerUid', 'payerEmail',
+          'paidAt', 'reviewedAt', 'reviewedBy', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.paymentId == paymentId
+        && data.messId == messId
+        && data.planId is string
+        && exists(subscriptionPlanPath(messId, data.planId))
+        && get(subscriptionPlanPath(messId, data.planId)).data.enabled == true
+        && data.planName is string && data.planName.size() <= 80
+        && data.amountCents is int && data.amountCents > 0
+        && data.amountCents == get(subscriptionPlanPath(messId, data.planId)).data.priceCents
+        && data.currency == 'BDT'
+        && data.provider in ['manual', 'bkash', 'nagad', 'sslcommerz', 'stripe']
+        && data.method is string && data.method.size() <= 80
+        && data.reference is string && data.reference.size() >= 3 && data.reference.size() <= 160
+        && data.status in ['pending', 'approved', 'rejected', 'refunded']
+        && (isCreate
+          ? data.payerUid == request.auth.uid
+            && data.payerEmail == request.auth.token.email
+          : data.payerUid == resource.data.payerUid
+            && data.payerEmail == resource.data.payerEmail)
+        && data.notes is string && data.notes.size() <= 1000
+        && data.updatedAt == request.time
+        && (isCreate
+          ? data.createdAt == request.time
+          : data.createdAt == resource.data.createdAt);
+    }
+
+    function monthlyClosePath(messId, month) {
+      return /databases/$(database)/documents/messes/$(messId)/monthlyCloses/$(month);
+    }
+
+    function monthlyCloseEventPath(messId, eventId) {
+      return /databases/$(database)/documents/messes/$(messId)/monthlyCloseEvents/$(eventId);
+    }
+
+    function monthlyCloseBaseline(messId) {
+      return get(/databases/$(database)/documents/messes/$(messId)/monthlyCloseControl/sequence).data;
+    }
+
+    function baselineAllowsMonth(baseline, month) {
+      return baseline is map
+        && baseline.keys().hasOnly(['baselineMonth', 'initializedAt', 'initializedBy'])
+        && validAccountingMonth(baseline.baselineMonth)
+        && baseline.initializedAt is timestamp
+        && baseline.initializedBy is string
+        && baseline.initializedBy.trim().size() > 0
+        && month >= baseline.baselineMonth;
+    }
+
+    function canWriteMonthlyClose(messId, actor) {
+      return actor is map
+        && actor.messId == messId
+        && actor.get('status', 'active') in ['active', 'Active']
+        && actor.role in ['manager', 'admin'];
+    }
+
+    function validAccountingMonth(month) {
+      return month is string && month.matches('^(19[0-9]{2}|[2-9][0-9]{3})-(0[1-9]|1[0-2])$');
+    }
+
+    function dateMatchesAccountingMonth(date, month) {
+      return date is string
+        && date.matches('^' + month + '-(0[1-9]|[12][0-9]|3[01])$')
+        && timestamp.date(int(month[0:4]), int(month[5:7]), int(date[8:10])).day() == int(date[8:10]);
+    }
+
+    function accountingPeriodIsOpen(messId, data) {
+      let month = data.get('month', data.get('billingMonth',
+        data.get('date', '') is string && data.get('date', '').size() == 10
+          ? data.date[0:7] : ''
+      ));
+      let close = monthlyClosePath(messId, month);
+      return validAccountingMonth(month)
+        && data.get('billingMonth', month) == month
+        && (!data.keys().hasAny(['date']) || dateMatchesAccountingMonth(data.date, month))
+        && (!exists(close) || get(close).data.status == 'reopened')
+        && (!existsAfter(close) || getAfter(close).data.status == 'reopened');
+    }
+
+    function monthId(year, month) {
+      return string(year) + '-' + (month < 10 ? '0' : '') + string(month);
+    }
+
+    function completedAccountingMonth(month) {
+      let localTime = request.time + duration.value(6, 'h');
+      return month < monthId(localTime.year(), localTime.month());
+    }
+
+    function laterAdjacentMonthIsOpen(messId, month) {
+      let year = int(month[0:4]);
+      let number = int(month[5:7]);
+      let next = monthlyClosePath(messId,
+        number == 12 ? monthId(year + 1, 1) : monthId(year, number + 1));
+      let before = get(next);
+      let after = getAfter(next);
+      return (before == null || before.data.status == 'reopened')
+        && (after == null || after.data.status == 'reopened');
+    }
+
+    function priorCloseMatches(messId, month, state, baselineMonth) {
+      let year = int(month[0:4]);
+      let number = int(month[5:7]);
+      let prior = monthlyClosePath(messId,
+        number == 1 ? monthId(year - 1, 12) : monthId(year, number - 1));
+      let before = get(prior);
+      let after = getAfter(prior);
+      return month == baselineMonth
+        ? state.previousCloseId == null && before == null && after == null
+        : validCloseEventId(state.previousCloseId)
+          && before != null && after != null
+          && before.data.status == 'closed'
+          && before.data.eventId == state.previousCloseId
+          && after.data.status == 'closed'
+          && after.data.eventId == state.previousCloseId;
+    }
+
+    function validCloseEventId(eventId) {
+      return eventId is string && eventId.matches('^[A-Za-z0-9_-]{1,120}$');
+    }
+
+    function priorVersionExists(messId, month, state) {
+      let event = get(monthlyCloseEventPath(messId, state.eventId)).data;
+      return event.action == 'close' && event.month == month && event.version == state.version;
+    }
+
+    function validReopenReason(reason) {
+      return reason is string
+        && reason.trim().size() >= 8
+        && reason.size() <= 500;
+    }
+
+    function validCloseAmount(value) {
+      return value is int && value >= 0 && value <= maxSupportedFundCents();
+    }
+
+    function validCloseTotals(totals) {
+      return totals is map
+        && totals.keys().hasOnly([
+          'openingDueCents', 'openingCreditCents', 'confirmedChargeCents',
+          'periodDepositCents', 'closingDueCents', 'closingCreditCents'
+        ])
+        && validCloseAmount(totals.openingDueCents)
+        && validCloseAmount(totals.openingCreditCents)
+        && validCloseAmount(totals.confirmedChargeCents)
+        && validCloseAmount(totals.periodDepositCents)
+        && validCloseAmount(totals.closingDueCents)
+        && validCloseAmount(totals.closingCreditCents)
+        && totals.closingDueCents - totals.closingCreditCents
+          == totals.openingDueCents - totals.openingCreditCents
+            + totals.confirmedChargeCents - totals.periodDepositCents;
+    }
+
+    function validCloseSummary(summary) {
+      return summary is map
+        && summary.keys().hasOnly(['mealRecordCount', 'mealUnitsMilli', 'activeExpenseCount', 'expenseCents'])
+        && validCloseAmount(summary.mealRecordCount)
+        && validCloseAmount(summary.mealUnitsMilli)
+        && validCloseAmount(summary.activeExpenseCount)
+        && validCloseAmount(summary.expenseCents);
+    }
+
+    function monthlyCloseSnapshot(state) {
+      return {
+        'month': state.month,
+        'version': state.version,
+        'status': state.status,
+        'previousCloseId': state.previousCloseId,
+        'closedBy': state.closedBy,
+        'closedByName': state.closedByName,
+        'members': state.members,
+        'totals': state.totals,
+        'periodSummary': state.periodSummary
+      };
+    }
+
+    function monthlyCloseHasNewEvent(messId, eventId, month, action, actorRole) {
+      let eventPath = monthlyCloseEventPath(messId, eventId);
+      let event = getAfter(eventPath).data;
+      return !exists(eventPath)
+        && event.month == month
+        && event.action == action
+        && event.actorRole == actorRole;
+    }
+
+    function validCloseState(messId, month, state, baselineMonth, actorRole) {
+      return state.version is int
+        && state.version > 0
+        && state.version <= maxSupportedFundCents()
+        && state.status == 'closed'
+        && state.closedBy == request.auth.uid
+        && state.closedByName is string
+        && state.closedByName.trim().size() > 0
+        && state.closedByName.size() <= 120
+        && state.members is list
+        && state.members.size() > 0
+        && state.members.size() <= 100
+        && validCloseTotals(state.totals)
+        && validCloseSummary(state.periodSummary)
+        && validCloseEventId(state.eventId)
+        && state.closedAt == request.time
+        && state.lastAction == 'close'
+        && completedAccountingMonth(month)
+        && priorCloseMatches(messId, month, state, baselineMonth)
+        && monthlyCloseHasNewEvent(messId, state.eventId, month, 'close', actorRole);
+    }
+
+    function validMonthlyCloseStateCreate(messId, month, actor) {
+      let state = request.resource.data;
+      let baseline = monthlyCloseBaseline(messId);
+      return canWriteMonthlyClose(messId, actor)
+        && validAccountingMonth(month)
+        && baselineAllowsMonth(baseline, month)
+        && state.keys().hasOnly([
+          'month', 'version', 'status', 'previousCloseId', 'closedBy',
+          'closedByName', 'members', 'totals', 'periodSummary', 'eventId',
+          'closedAt', 'lastAction'
+        ])
+        && state.month == month
+        && state.version == 1
+        && laterAdjacentMonthIsOpen(messId, month)
+        && validCloseState(messId, month, state, baseline.baselineMonth, actor.role);
+    }
+
+    function validMonthlyCloseStateUpdate(messId, month, actor) {
+      let state = request.resource.data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let baseline = monthlyCloseBaseline(messId);
+      return canWriteMonthlyClose(messId, actor)
+        && validAccountingMonth(month)
+        && baselineAllowsMonth(baseline, month)
+        && state.month == month
+        && laterAdjacentMonthIsOpen(messId, month)
+        && (
+          (
+            resource.data.status == 'reopened'
+            && state.version == resource.data.version + 1
+            && changed.hasOnly([
+              'version', 'status', 'closedBy', 'closedByName', 'members',
+              'totals', 'periodSummary', 'eventId', 'closedAt', 'lastAction',
+              'previousCloseId'
+            ])
+            && priorVersionExists(messId, month, resource.data)
+            && validCloseState(messId, month, state, baseline.baselineMonth, actor.role)
+          )
+          || (
+            resource.data.status == 'closed'
+            && state.status == 'reopened'
+            && state.version == resource.data.version
+            && changed.hasOnly([
+              'status', 'lastAction', 'lastEventId', 'reopenedAt',
+              'reopenedBy', 'reopenReason'
+            ])
+            && state.lastAction == 'reopen'
+            && validCloseEventId(state.lastEventId)
+            && state.reopenedAt == request.time
+            && state.reopenedBy == request.auth.uid
+            && validReopenReason(state.reopenReason)
+            && monthlyCloseHasNewEvent(messId, state.lastEventId, month, 'reopen', actor.role)
+          )
+        );
+    }
+
+    function validMonthlyCloseEventTransition(statePath, eventId, event) {
+      // The paired state write authorizes membership and binds the event's month, action and role.
+      let before = get(statePath);
+      let after = getAfter(statePath).data;
+      return event.version == after.version
+        && (event.action == 'close'
+          ? (before == null || before.data.status == 'reopened')
+            && after.status == 'closed' && after.eventId == eventId
+            && event.reason == null && event.actorName == after.closedByName
+            && event.snapshot == monthlyCloseSnapshot(after)
+          : event.action == 'reopen'
+            && before != null && before.data.status == 'closed'
+            && after.status == 'reopened' && after.lastEventId == eventId
+            && event.reason == after.reopenReason
+            && event.actorName is string
+            && event.actorName.trim().size() > 0
+            && event.actorName.size() <= 120
+            && !event.keys().hasAny(['snapshot']));
+    }
+
+    function validMonthlyCloseEventCreate(messId, eventId) {
+      let event = request.resource.data;
+      return event.keys().hasOnly([
+          'action', 'month', 'version', 'actorUid', 'actorRole', 'actorName',
+          'reason', 'snapshot', 'createdAt'
+        ])
+        && validAccountingMonth(event.month)
+        && event.version is int && event.version > 0
+        && event.actorUid == request.auth.uid
+        && event.createdAt == request.time
+        && validMonthlyCloseEventTransition(monthlyClosePath(messId, event.month), eventId, event);
+    }
+
+    function depositPath(messId, depositId) {
+      return /databases/$(database)/documents/messes/$(messId)/deposits/$(depositId);
+    }
+
+    function expensePath(messId, expenseId) {
+      return /databases/$(database)/documents/messes/$(messId)/expenses/$(expenseId);
+    }
+
+    function personalExpensePath(messId, expenseId) {
+      return /databases/$(database)/documents/messes/$(messId)/personalExpenses/$(expenseId);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(profilePath(request.auth.uid));
+    }
+
+    function profile() {
+      return get(profilePath(request.auth.uid)).data;
+    }
+
+    function activeProfile() {
+      return hasProfile()
+        && request.auth.token.email_verified == true
+        && (
+          !profile().keys().hasAny(['status'])
+          || profile().status in ['active', 'Active']
+        );
+    }
+
+    function belongsToMess(messId) {
+      return activeProfile() && profile().messId == messId;
+    }
+
+    function canManageMess(messId) {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && isActiveMessManager(profile(), messId);
+    }
+
+    function isActiveMessManager(actor, messId) {
+      return actor is map
+        && actor.get('status', 'active') in ['active', 'Active']
+        && actor.messId == messId
+        && actor.role in ['admin', 'manager']
+        && (!actor.keys().hasAny(['subscriptionStatus'])
+          || actor.subscriptionStatus in ['active', 'trial', 'paid'])
+        && (!actor.keys().hasAny(['subscriptionExpiresAt'])
+          || actor.subscriptionExpiresAt is timestamp
+            && actor.subscriptionExpiresAt >= request.time);
+    }
+
+    function validSubscriptionPaymentStatusTransition(before, after) {
+      return before == 'pending' && after in ['approved', 'rejected']
+        || before == 'approved' && after == 'refunded';
+    }
+
+    function isManagerDisplayName(name) {
+      return name is string
+        && (
+          name == request.auth.uid
+          || name == request.auth.token.email
+          || profile().keys().hasAny(['username'])
+            && name == profile().username
+          || profile().keys().hasAny(['name'])
+            && name == profile().name
+        );
+    }
+
+    function isAdmin() {
+      return activeProfile() && profile().role == 'admin';
+    }
+
+    function isAdminOf(messId) {
+      return isAdmin()
+        && belongsToMess(messId)
+        && isActiveMessManager(profile(), messId);
+    }
+
+    function invitationPath(messId, email) {
+      return /databases/$(database)/documents/messes/$(messId)/invitations/$(email);
+    }
+
+    function memberPath(messId, memberId) {
+      return /databases/$(database)/documents/messes/$(messId)/members/$(memberId);
+    }
+
+    function memberHasPermission(messId, permission) {
+      return belongsToMess(messId)
+        && profile().keys().hasAny(['accountType'])
+        && profile().accountType == 'mess_member'
+        && profile().keys().hasAny(['memberId'])
+        && profile().memberId is string
+        && get(memberPath(messId, profile().memberId)).data.authUid == request.auth.uid
+        && get(memberPath(messId, profile().memberId)).data.accessStatus == 'active'
+        && get(memberPath(messId, profile().memberId)).data.permissions is list
+        && get(memberPath(messId, profile().memberId)).data.permissions.hasAny([permission]);
+    }
+
+    function isSupportedMessCollection(collectionName) {
+      return collectionName in [
+        'members', 'meals', 'expenses', 'deposits', 'menus', 'activities',
+        'settings', 'bills', 'invoices', 'payments', 'rooms', 'notices',
+        'reports'
+      ];
+    }
+
+    function canReadMessCollection(messId, collectionName) {
+      return isSupportedMessCollection(collectionName)
+        && (
+          canManageMess(messId)
+          || (
+            belongsToMess(messId)
+            && (
+              !profile().keys().hasAny(['accountType'])
+              || profile().accountType != 'mess_member'
+            )
+          )
+          || (
+            collectionName == 'meals'
+            && memberHasPermission(messId, 'view_meals')
+          )
+          || (
+            collectionName == 'expenses'
+            && (
+              memberHasPermission(messId, 'view_expenses')
+              || memberHasPermission(messId, 'view_market')
+            )
+          )
+          || (
+            collectionName == 'deposits'
+            && memberHasPermission(messId, 'view_deposits')
+          )
+          || (
+            collectionName in ['reports', 'bills', 'invoices', 'payments']
+            && memberHasPermission(messId, 'view_reports')
+          )
+          || (
+            collectionName == 'members'
+            && memberHasPermission(messId, 'view_member_directory')
+          )
+        );
+    }
+
+    function canWriteOrdinaryCollection(messId, collectionName) {
+      return collectionName in [
+        'meals', 'menus', 'activities', 'settings', 'bills', 'invoices',
+        'payments', 'rooms', 'notices', 'reports'
+      ] && canManageMess(messId);
+    }
+
+    function canReadOwnMembership(messId, memberId) {
+      return belongsToMess(messId)
+        && profile().keys().hasAll(['accountType', 'memberId'])
+        && profile().accountType == 'mess_member'
+        && profile().memberId == memberId
+        && resource.data.authUid == request.auth.uid
+        && resource.data.accessStatus == 'active';
+    }
+
+    function canReadLegacyMemberList(messId) {
+      return belongsToMess(messId)
+        && (
+          !profile().keys().hasAny(['accountType'])
+          || profile().accountType != 'mess_member'
+        );
+    }
+
+    function canReadPendingInvitedMember(messId, memberId) {
+      let member = resource.data;
+      let invitation = get(invitationPath(messId, member.invitationEmail)).data;
+      return hasVerifiedInvitationIdentity(member.invitationEmail)
+        && member.accessStatus == 'pending'
+        && invitation.status == 'pending'
+        && invitation.memberId == memberId
+        && invitation.invitationId == member.invitationId;
+    }
+
+    function hasVerifiedInvitationIdentity(email) {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == email;
+    }
+
+    function isInvitedMemberProfileCreate(uid) {
+      let messId = request.resource.data.messId;
+      let memberId = request.resource.data.memberId;
+      let email = request.resource.data.invitationEmail;
+      let invitation = getAfter(invitationPath(messId, email)).data;
+      let member = getAfter(memberPath(messId, memberId)).data;
+      return signedIn()
+        && request.auth.uid == uid
+        && hasVerifiedInvitationIdentity(email)
+        && !exists(profilePath(uid))
+        && request.resource.data.email == email
+        && request.resource.data.keys().hasOnly([
+          'username', 'email', 'role', 'accountType', 'messId', 'memberId',
+          'invitationId', 'invitationEmail', 'status', 'createdAt'
+        ])
+        && request.resource.data.role == 'viewer'
+        && request.resource.data.accountType == 'mess_member'
+        && request.resource.data.status == 'active'
+        && request.resource.data.invitationId == invitation.invitationId
+        && request.resource.data.createdAt == request.time
+        && invitation.messId == messId
+        && invitation.email == email
+        && invitation.status == 'accepted'
+        && invitation.acceptedUid == uid
+        && invitation.acceptedAt == request.time
+        && invitation.memberId == memberId
+        && member.authUid == uid
+        && member.invitationEmail == email
+        && member.invitationId == invitation.invitationId
+        && member.acceptedAt == request.time
+        && member.accessStatus == 'active'
+        && member.status == 'Active';
+    }
+
+    function isInvitedMemberAcceptance(messId, memberId) {
+      let email = resource.data.invitationEmail;
+      let invitation = getAfter(invitationPath(messId, email)).data;
+      let userProfile = getAfter(profilePath(request.auth.uid)).data;
+      return hasVerifiedInvitationIdentity(email)
+        && resource.data.accessStatus == 'pending'
+        && resource.data.invitationId == invitation.invitationId
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['authUid', 'accessStatus', 'acceptedAt'])
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.accessStatus == 'active'
+        && request.resource.data.acceptedAt == request.time
+        && invitation.status == 'accepted'
+        && invitation.acceptedUid == request.auth.uid
+        && invitation.memberId == memberId
+        && userProfile.messId == messId
+        && userProfile.memberId == memberId
+        && userProfile.role == 'viewer'
+        && userProfile.accountType == 'mess_member'
+        && userProfile.status == 'active';
+    }
+
+    function isManagerMembershipAudit(messId) {
+      return canManageMess(messId)
+        && request.resource.data.keys().hasOnly([
+          'messId', 'actorUid', 'actorRole', 'targetMemberId', 'targetUid',
+          'targetInvitationId', 'action', 'beforeStatus', 'afterStatus',
+          'createdAt'
+        ])
+        && request.resource.data.messId == messId
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == profile().role
+        && request.resource.data.action in [
+          'invitation_created',
+          'invitation_revoked',
+          'member_deactivated',
+          'member_reactivated'
+        ]
+        && request.resource.data.targetMemberId is string
+        && (request.resource.data.targetUid == null || request.resource.data.targetUid is string)
+        && (request.resource.data.targetInvitationId == null || request.resource.data.targetInvitationId is string)
+        && request.resource.data.beforeStatus is string
+        && request.resource.data.afterStatus is string
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function isManagerExpenseAudit(messId, auditId) {
+      return canManageMess(messId)
+        && request.resource.data.keys().hasOnly([
+          'recordType', 'messId', 'actorUid', 'actorRole', 'recordId',
+          'action', 'before', 'after', 'reason', 'createdAt'
+        ])
+        && request.resource.data.recordType == 'expense'
+        && request.resource.data.messId == messId
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == profile().role
+        && request.resource.data.recordId is string
+        && request.resource.data.action in [
+          'fixed_created', 'fixed_updated', 'fixed_voided',
+          'fixed_restored',
+          'personal_created', 'personal_updated', 'personal_voided',
+          'personal_restored',
+          'fixed_paid_from_fund', 'personal_reimbursement_pending',
+          'personal_reimbursed', 'legacy_expense_fund_paid',
+          'personal_expense_enabled', 'personal_expense_disabled',
+          'legacy_expense_voided'
+        ]
+        && (request.resource.data.before == null || request.resource.data.before is map)
+        && (request.resource.data.after == null || request.resource.data.after is map)
+        && (request.resource.data.reason == null || request.resource.data.reason is string)
+        && request.resource.data.createdAt == request.time
+        && (
+          !(request.resource.data.action in ['fixed_created', 'fixed_restored'])
+          || fixedExpenseAuditAllocationsValid(messId, auditId, request.resource.data)
+        );
+    }
+
+    function isManagerFundAudit(messId) {
+      return canManageMess(messId)
+        && request.resource.data.keys().hasOnly([
+          'recordType', 'messId', 'actorUid', 'actorRole', 'recordId',
+          'action', 'before', 'after', 'reason', 'createdAt'
+        ])
+        && request.resource.data.recordType == 'fund'
+        && request.resource.data.messId == messId
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == profile().role
+        && request.resource.data.recordId is string
+        && request.resource.data.action in [
+          'fund_opening_balance', 'fund_member_deposit', 'fund_other_income',
+          'fund_adjustment', 'fund_reconciliation_created',
+          'fund_restore_transaction', 'fund_restore_reconciliation',
+          'fund_restore_deposit'
+        ]
+        && (request.resource.data.before == null || request.resource.data.before is map)
+        && (request.resource.data.after == null || request.resource.data.after is map)
+        && (request.resource.data.reason == null || request.resource.data.reason is string)
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function expenseAuditMatches(messId, auditId, recordId, action) {
+      let auditPath =
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
+      return auditId is string
+        && expenseAuditDataMatches(getAfter(auditPath).data, messId, recordId, action);
+    }
+
+    function expenseAuditDataMatches(audit, messId, recordId, action) {
+      return audit is map
+        && audit.recordType == 'expense'
+        && audit.messId == messId
+        && audit.actorUid == request.auth.uid
+        && audit.recordId == recordId
+        && audit.createdAt == request.time
+        && audit.action == action;
+    }
+
+    function fundAuditMatches(messId, auditId, recordId, action) {
+      let auditPath =
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
+      let audit = getAfter(auditPath).data;
+      return auditId is string
+        && audit is map
+        && audit.recordType == 'fund'
+        && audit.messId == messId
+        && audit.actorUid == request.auth.uid
+        && audit.recordId == recordId
+        && audit.action == action;
+    }
+
+    function fundLinkedAuditMatches(messId, auditId, transactionId, type, relatedId) {
+      let auditPath =
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
+      let action = type == 'market_payment'
+        ? 'legacy_expense_fund_paid'
+        : type == 'fixed_expense_payment'
+          ? 'fixed_paid_from_fund'
+          : 'personal_reimbursed';
+      return auditId is string
+        && expenseAuditDataMatches(getAfter(auditPath).data, messId, relatedId, action);
+    }
+
+    function fundTransactionLinkValid(messId, transactionId, transactionData) {
+      let relatedId = transactionData.relatedRecordId;
+      return (
+          transactionData.type == 'member_deposit'
+          && transactionData.relatedType == 'deposit'
+          && relatedId == transactionId
+          && existsAfter(depositPath(messId, relatedId))
+          && getAfter(depositPath(messId, relatedId)).data.fundTransactionId == transactionId
+          && getAfter(depositPath(messId, relatedId)).data.memberId == transactionData.memberId
+          && getAfter(depositPath(messId, relatedId)).data.member == transactionData.memberName
+          && getAfter(depositPath(messId, relatedId)).data.amountCents == transactionData.amountCents
+          && getAfter(depositPath(messId, relatedId)).data.trxId == transactionData.reference
+          && transactionData.referenceKey == transactionData.reference
+          && getAfter(depositPath(messId, relatedId)).data.status == 'PAID'
+        )
+        || (
+          transactionData.type == 'market_payment'
+          && transactionData.relatedType == 'marketPurchase'
+          && transactionId == 'market_payment__' + relatedId
+          && marketFundLinkMatches(
+            getAfter(expensePath(messId, relatedId)).data, transactionId, transactionData.amountCents
+          )
+        )
+        || (
+          transactionData.type == 'fixed_expense_payment'
+          && transactionData.relatedType == 'fixedExpense'
+          && transactionId == 'fixed_expense_payment__' + relatedId
+          && existsAfter(expensePath(messId, relatedId))
+          && getAfter(expensePath(messId, relatedId)).data.expenseType == 'fixed'
+          && getAfter(expensePath(messId, relatedId)).data.paymentSource == 'mess_fund'
+          && getAfter(expensePath(messId, relatedId)).data.status == 'active'
+          && getAfter(expensePath(messId, relatedId)).data.fundPaymentStatus == 'paid'
+          && getAfter(expensePath(messId, relatedId)).data.fundTransactionId == transactionId
+          && getAfter(expensePath(messId, relatedId)).data.fundPaidAmountCents == transactionData.amountCents
+          && getAfter(expensePath(messId, relatedId)).data.amountCents == transactionData.amountCents
+        )
+        || (
+          transactionData.type == 'personal_reimbursement'
+          && transactionData.relatedType == 'personalExpense'
+          && transactionId == 'personal_reimbursement__' + relatedId
+          && existsAfter(personalExpensePath(messId, relatedId))
+          && getAfter(personalExpensePath(messId, relatedId)).data.expenseType == 'personal'
+          && getAfter(personalExpensePath(messId, relatedId)).data.paymentSource == 'member_personal_money'
+          && getAfter(personalExpensePath(messId, relatedId)).data.status == 'active'
+          && getAfter(personalExpensePath(messId, relatedId)).data.reimbursementStatus == 'settled'
+          && getAfter(personalExpensePath(messId, relatedId)).data.reimbursementTransactionId == transactionId
+          && getAfter(personalExpensePath(messId, relatedId)).data.reimbursementSettledCents == transactionData.amountCents
+          && getAfter(personalExpensePath(messId, relatedId)).data.reimbursementPayableCents == transactionData.amountCents
+          && getAfter(personalExpensePath(messId, relatedId)).data.payingMemberId == transactionData.memberId
+          && getAfter(personalExpensePath(messId, relatedId)).data.payingMemberName == transactionData.memberName
+        )
+        || (
+          transactionData.type in ['adjustment_in', 'adjustment_out']
+          && transactionData.relatedType == 'reconciliation'
+          && transactionId == transactionData.type + '__' + relatedId
+          && existsAfter(fundReconciliationPath(messId, relatedId))
+          && getAfter(fundReconciliationPath(messId, relatedId)).data.adjustmentTransactionId == transactionId
+          && (
+            transactionData.type == 'adjustment_in'
+            && getAfter(fundReconciliationPath(messId, relatedId)).data.differenceCents > 0
+            && transactionData.amountCents == getAfter(fundReconciliationPath(messId, relatedId)).data.differenceCents
+            || transactionData.type == 'adjustment_out'
+            && getAfter(fundReconciliationPath(messId, relatedId)).data.differenceCents < 0
+            && transactionData.amountCents == 0 - getAfter(fundReconciliationPath(messId, relatedId)).data.differenceCents
+          )
+        );
+    }
+
+    function marketFundLinkMatches(expense, transactionId, amountCents) {
+      return expense is map
+        && expense.category == 'Bazaar'
+        && expense.get('status', 'active') in ['active', 'Active']
+        && expense.fundPaymentStatus == 'paid'
+        && expense.fundTransactionId == transactionId
+        && expense.fundPaidAmountCents == amountCents
+        && expense.amount == amountCents / 100.0;
+    }
+
+    function fundTransactionAuditValid(messId, transactionId, transactionData) {
+      return transactionData.type in [
+          'market_payment', 'fixed_expense_payment', 'personal_reimbursement'
+        ]
+        ? fundLinkedAuditMatches(
+            messId,
+            transactionData.auditId,
+            transactionId,
+            transactionData.type,
+            transactionData.relatedRecordId
+          )
+        : fundAuditMatches(
+            messId,
+            transactionData.auditId,
+            transactionId,
+            transactionData.type == 'opening_balance'
+              ? 'fund_opening_balance'
+              : transactionData.type == 'member_deposit'
+                ? 'fund_member_deposit'
+                : transactionData.type == 'other_income'
+                  ? 'fund_other_income'
+                  : 'fund_adjustment'
+          );
+    }
+
+    function createFundTransactionIsAudited(messId, transactionId, transactionData) {
+      let expectedDirection = transactionData.type in [
+          'opening_balance', 'member_deposit', 'other_income', 'adjustment_in'
+        ] ? 'inflow' : 'outflow';
+      let expectedId = transactionData.type == 'opening_balance'
+        ? 'opening_balance'
+        : transactionData.type in ['member_deposit', 'other_income']
+          ? transactionData.type + '__' + transactionData.referenceKey
+          : transactionData.type + '__' + transactionData.relatedRecordId;
+      return canManageMess(messId)
+        && accountingPeriodIsOpen(messId, transactionData)
+        && transactionData.keys().hasOnly([
+          'transactionId', 'messId', 'type', 'direction', 'amountCents',
+          'currency', 'date', 'description', 'reference', 'referenceKey',
+          'idempotencyKey', 'createdAt', 'createdBy', 'createdByName',
+          'auditId', 'status',
+          'confirmedActual', 'relatedType', 'relatedRecordId', 'memberId',
+          'memberName'
+        ])
+        && transactionData.transactionId == transactionId
+        && transactionData.messId == messId
+        && transactionId == expectedId
+        && transactionData.idempotencyKey == transactionId
+        && transactionData.type in [
+          'opening_balance', 'member_deposit', 'other_income',
+          'market_payment', 'fixed_expense_payment',
+          'personal_reimbursement', 'adjustment_in', 'adjustment_out'
+        ]
+        && transactionData.direction == expectedDirection
+        && transactionData.amountCents is int
+        && transactionData.amountCents <= maxSupportedFundCents()
+        && (
+          transactionData.type == 'opening_balance'
+          && transactionData.amountCents >= 0
+          || transactionData.type != 'opening_balance'
+          && transactionData.amountCents > 0
+        )
+        && transactionData.currency == 'BDT'
+        && transactionData.date is string
+        && transactionData.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && transactionData.description is string
+        && transactionData.description.size() > 0
+        && transactionData.description.size() <= 500
+        && transactionData.reference is string
+        && transactionData.reference.size() > 0
+        && transactionData.reference.size() <= 120
+        && transactionData.createdAt == request.time
+        && transactionData.createdBy == request.auth.uid
+        && isManagerDisplayName(transactionData.createdByName)
+        && transactionData.createdByName.size() > 0
+        && transactionData.createdByName.size() <= 120
+        && transactionData.status == 'verified'
+        && transactionData.confirmedActual == true
+        && transactionData.auditId is string
+        && (
+          transactionData.type in ['member_deposit', 'other_income']
+          && transactionData.referenceKey is string
+          && transactionData.referenceKey.matches('^[a-z0-9][a-z0-9._-]{2,79}$')
+          || !(transactionData.type in ['member_deposit', 'other_income'])
+          && !transactionData.keys().hasAny(['referenceKey'])
+        )
+        && (
+          transactionData.type == 'member_deposit'
+          && transactionData.relatedType == 'deposit'
+          && transactionData.relatedRecordId == transactionId
+          && transactionData.memberId is string
+          && transactionData.memberId.size() > 0
+          && transactionData.memberName is string
+          && transactionData.memberName.size() > 0
+          && transactionData.memberName.size() <= 120
+          && exists(memberPath(messId, transactionData.memberId))
+          && get(memberPath(messId, transactionData.memberId)).data.name == transactionData.memberName
+          && get(memberPath(messId, transactionData.memberId)).data.status in ['Active', 'active']
+          || transactionData.type == 'personal_reimbursement'
+          && transactionData.relatedType == 'personalExpense'
+          && transactionData.memberId is string
+          && transactionData.memberName is string
+          && transactionData.memberId.size() > 0
+          && transactionData.memberName.size() > 0
+          && transactionData.memberName.size() <= 120
+          || transactionData.type in ['market_payment', 'fixed_expense_payment']
+          && transactionData.relatedRecordId is string
+          && transactionData.relatedType is string
+          || transactionData.type in ['adjustment_in', 'adjustment_out']
+          && transactionData.relatedType == 'reconciliation'
+          && transactionData.relatedRecordId is string
+          || transactionData.type in ['opening_balance', 'other_income']
+          && transactionData.relatedType == null
+          && transactionData.relatedRecordId == null
+        )
+        && fundTransactionAuditValid(messId, transactionId, transactionData)
+        && (
+          transactionData.type in ['opening_balance', 'other_income']
+          || fundTransactionLinkValid(messId, transactionId, transactionData)
+        );
+    }
+
+    function createFundReconciliationIsAudited(messId, reconciliationId, data) {
+      let adjustmentExpected = data.differenceCents == 0
+        ? null
+        : data.differenceCents > 0
+          ? 'adjustment_in__' + reconciliationId
+          : 'adjustment_out__' + reconciliationId;
+      return canManageMess(messId)
+        && accountingPeriodIsOpen(messId, data)
+        && data.keys().hasOnly([
+          'reconciliationId', 'messId', 'reference', 'date',
+          'ledgerBalanceCents', 'physicalBalanceCents', 'differenceCents',
+          'note', 'createdBy', 'createdByName', 'createdAt', 'auditId',
+          'adjustmentTransactionId'
+        ])
+        && data.reconciliationId == reconciliationId
+        && data.messId == messId
+        && reconciliationId.matches('^[0-9]{8}_[A-Za-z0-9_-]{3,80}$')
+        && data.reference is string
+        && data.reference.size() >= 3
+        && data.reference.size() <= 80
+        && data.date is string
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.ledgerBalanceCents is int
+        && data.ledgerBalanceCents >= 0
+        && data.ledgerBalanceCents <= maxSupportedFundCents()
+        && data.physicalBalanceCents is int
+        && data.physicalBalanceCents >= 0
+        && data.physicalBalanceCents <= maxSupportedFundCents()
+        && data.differenceCents is int
+        && data.differenceCents >= 0 - maxSupportedFundCents()
+        && data.differenceCents <= maxSupportedFundCents()
+        && data.differenceCents == data.physicalBalanceCents - data.ledgerBalanceCents
+        && data.note is string
+        && data.note.size() > 0
+        && data.note.size() <= 500
+        && data.createdBy == request.auth.uid
+        && isManagerDisplayName(data.createdByName)
+        && data.createdByName.size() > 0
+        && data.createdByName.size() <= 120
+        && data.createdAt == request.time
+        && data.auditId is string
+        && (
+          data.adjustmentTransactionId == null
+          || data.adjustmentTransactionId == adjustmentExpected
+        )
+        && fundAuditMatches(
+          messId,
+          data.auditId,
+          reconciliationId,
+          'fund_reconciliation_created'
+        );
+    }
+
+    function createFundDepositIsAudited(messId, depositId, data) {
+      let fundPath = fundTransactionPath(messId, depositId);
+      return canManageMess(messId)
+        && data.keys().hasOnly([
+          'messId', 'member', 'memberId', 'amount', 'amountCents', 'method',
+          'trxId', 'receiptNo', 'note', 'status', 'date', 'fundTransactionId',
+          'month', 'createdBy', 'createdAt'
+        ])
+        && data.messId == messId
+        && data.memberId is string
+        && exists(memberPath(messId, data.memberId))
+        && get(memberPath(messId, data.memberId)).data.name == data.member
+        && get(memberPath(messId, data.memberId)).data.status in ['Active', 'active']
+        && data.amountCents is int
+        && data.amountCents > 0
+        && data.amount is number
+        && data.amount == data.amountCents / 100.0
+        && data.method is string
+        && data.method.size() > 0
+        && data.method.size() <= 40
+        && data.trxId is string
+        && data.trxId.matches('^[a-z0-9][a-z0-9._-]{2,79}$')
+        && data.receiptNo is string
+        && data.note is string
+        && data.note.size() > 0
+        && data.note.size() <= 500
+        && data.status == 'PAID'
+        && data.date is string
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && validAccountingMonth(data.month)
+        && data.date.matches('^' + data.month + '-[0-9]{2}$')
+        && data.fundTransactionId == depositId
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && existsAfter(fundPath)
+        && getAfter(fundPath).data.type == 'member_deposit'
+        && getAfter(fundPath).data.relatedRecordId == depositId
+        && getAfter(fundPath).data.memberId == data.memberId
+        && getAfter(fundPath).data.reference == data.trxId
+        && getAfter(fundPath).data.referenceKey == data.trxId
+        && data.receiptNo == 'RCT-' + data.trxId
+        && getAfter(fundPath).data.amountCents == data.amountCents;
+    }
+
+    function allocationAmountAt(allocations, index) {
+      return allocations.size() > index
+        ? allocations[index].amountCents
+        : 0;
+    }
+
+    function allocationTotal(allocations) {
+      return allocationAmountAt(allocations, 0)
+        + allocationAmountAt(allocations, 1)
+        + allocationAmountAt(allocations, 2)
+        + allocationAmountAt(allocations, 3)
+        + allocationAmountAt(allocations, 4)
+        + allocationAmountAt(allocations, 5)
+        + allocationAmountAt(allocations, 6);
+    }
+
+    function validAllocationAt(messId, allocations, index, method) {
+      return allocations.size() <= index
+        || validAllocation(messId, allocations[index], method);
+    }
+
+    function validAllocation(messId, allocation, method) {
+      return allocation is map
+          && allocation.keys().hasOnly([
+            'memberId', 'memberName', 'amountCents',
+            'allocationMethod', 'allocatedAt'
+          ])
+          && allocation.memberId is string
+          && allocation.memberName is string
+          && allocation.amountCents is int
+          && allocation.amountCents > 0
+          && allocation.allocationMethod == method
+          && allocation.allocatedAt is string
+          && existsAfter(memberPath(messId, allocation.memberId));
+    }
+
+    function allocationsAreSorted(allocations) {
+      return allocations.size() <= 1
+        || allocations[0].memberId < allocations[1].memberId
+        && (
+          allocations.size() <= 2
+          || allocations[1].memberId < allocations[2].memberId
+        )
+        && (
+          allocations.size() <= 3
+          || allocations[2].memberId < allocations[3].memberId
+        )
+        && (
+          allocations.size() <= 4
+          || allocations[3].memberId < allocations[4].memberId
+        )
+        && (
+          allocations.size() <= 5
+          || allocations[4].memberId < allocations[5].memberId
+        )
+        && (
+          allocations.size() <= 6
+          || allocations[5].memberId < allocations[6].memberId
+        );
+    }
+
+    // Keep arithmetic and shape checks on the expense write, but defer the
+    // seven member-document lookups to the paired audit write.  The audit
+    // operation can perform the complete membership check once, while the
+    // expense transaction no longer spends one Rules expression tree per
+    // client-side member read.
+    function fixedAllocationAmountsValid(expense) {
+      let allocations = expense.allocationSnapshot;
+      return allocations is list
+        && allocations.size() > 0
+        && allocations.size() <= 7
+        && expense.allocationMethod in ['equal', 'selected', 'custom']
+        && allocationsAreSorted(allocations)
+        && allocationTotal(allocations) == expense.amountCents;
+    }
+
+    // The paired audit write must reference the post-write expense.  New
+    // creates additionally require two immutable allocation-part writes; each
+    // part validates its own tenant member references below.
+    function fixedExpenseAuditAllocationsValid(messId, auditId, audit) {
+      let path = expensePath(messId, audit.recordId);
+      let expense = getAfter(path).data;
+      return existsAfter(path)
+        && expense is map
+        && expense.messId == messId
+        && expense.expenseType == 'fixed'
+        && expense.lastAuditId == auditId;
+    }
+
+    function fixedAllocationPartsPresent(messId, auditId) {
+      return existsAfter(
+          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part0
+        )
+        && existsAfter(
+          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part1
+        );
+    }
+
+    function expectedEqualShare(expense, globalIndex) {
+      let count = expense.allocationSnapshot.size();
+      let remainder = expense.amountCents % count;
+      let base = (expense.amountCents - remainder) / count;
+      return base + (globalIndex < remainder ? 1 : 0);
+    }
+
+    function allocationPartMatchesAt(expense, part, localIndex, globalIndex) {
+      return part.allocations.size() <= localIndex
+        || part.allocations[localIndex] == expense.allocationSnapshot[globalIndex];
+    }
+
+    function allocationPartMatchesExpense(expense, part) {
+      return part.partIndex == 0
+        ? allocationPartMatchesAt(expense, part, 0, 0)
+          && allocationPartMatchesAt(expense, part, 1, 1)
+          && allocationPartMatchesAt(expense, part, 2, 2)
+          && allocationPartMatchesAt(expense, part, 3, 3)
+        : allocationPartMatchesAt(expense, part, 0, 4)
+          && allocationPartMatchesAt(expense, part, 1, 5)
+          && allocationPartMatchesAt(expense, part, 2, 6);
+    }
+
+    function allocationPartEntryValid(expense, part, localIndex, globalIndex) {
+      return part.allocations.size() <= localIndex
+        || validAllocation(
+          expense.messId,
+          part.allocations[localIndex],
+          expense.allocationMethod
+        )
+        && (
+          expense.allocationMethod != 'equal'
+          || part.allocations[localIndex].amountCents == expectedEqualShare(expense, globalIndex)
+        );
+    }
+
+    function allocationPartSizeValid(expense, part) {
+      let count = expense.allocationSnapshot.size();
+      return (
+          part.partIndex == 0
+          && part.allocations.size() == (count > 4 ? 4 : count)
+        ) || (
+          part.partIndex == 1
+          && part.allocations.size() == (count > 4 ? count - 4 : 0)
+        );
+    }
+
+    function isManagerExpenseAllocationPart(messId, auditId, partId) {
+      let part = request.resource.data;
+      let path = expensePath(messId, part.recordId);
+      let auditPath =
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
+      let expense = getAfter(path).data;
+      let audit = getAfter(auditPath).data;
+      return canManageMess(messId)
+        && part.keys().hasOnly([
+          'recordType', 'messId', 'auditId', 'recordId', 'actorUid',
+          'actorRole', 'action', 'partIndex', 'allocations',
+          'allocationMethod', 'amountCents', 'createdAt'
+        ])
+        && part.recordType == 'expense_allocation_part'
+        && part.messId == messId
+        && part.auditId == auditId
+        && part.recordId is string
+        && part.actorUid == request.auth.uid
+        && part.actorRole == profile().role
+        && part.action == 'fixed_created'
+        && part.partIndex in [0, 1]
+        && ((partId == 'part0' && part.partIndex == 0)
+          || (partId == 'part1' && part.partIndex == 1))
+        && part.allocations is list
+        && part.allocationMethod in ['equal', 'selected', 'custom']
+        && part.amountCents is int
+        && part.amountCents > 0
+        && part.createdAt == request.time
+        && existsAfter(path)
+        && expense is map
+        && expense.expenseType == 'fixed'
+        && expense.messId == messId
+        && expense.lastAuditId == auditId
+        && expense.amountCents == part.amountCents
+        && expense.allocationMethod == part.allocationMethod
+        && allocationPartSizeValid(expense, part)
+        && allocationPartMatchesExpense(expense, part)
+        && allocationPartEntryValid(expense, part, 0, part.partIndex == 0 ? 0 : 4)
+        && allocationPartEntryValid(expense, part, 1, part.partIndex == 0 ? 1 : 5)
+        && allocationPartEntryValid(expense, part, 2, part.partIndex == 0 ? 2 : 6)
+        && (part.partIndex == 1
+          || allocationPartEntryValid(expense, part, 3, 3))
+        && existsAfter(auditPath)
+        && audit is map
+        && audit.recordType == 'expense'
+        && audit.recordId == part.recordId
+        && audit.action == 'fixed_created';
+    }
+
+    function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
+      return expense.keys().hasOnly([
+          'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
+          'month', 'billingMonth', 'description', 'paymentSource',
+          'payingMemberId', 'payingMemberName', 'personallyPaidCents',
+          'fundIntegrationStatus', 'reimbursementStatus', 'receiptReference',
+          'allocationMethod', 'allocationSnapshot', 'allocationTimestamp',
+          'createdBy', 'createdAt', 'updatedAt', 'status', 'voidReason',
+          'lastAuditId', 'messId', 'fundPaymentStatus',
+          'fundTransactionId', 'fundPaidAt', 'fundPaidBy',
+          'fundPaidAmountCents'
+        ])
+        && expense.expenseType == 'fixed'
+        && expense.messId == messId
+        && expense.title is string
+        && expense.title.size() > 0
+        && expense.title.size() <= 120
+        && expense.category in [
+          'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
+          'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies',
+          'Other Fixed Expense'
+        ]
+        && expense.amountCents is int
+        && expense.amountCents > 0
+        && expense.amount is number
+        && expense.amount == expense.amountCents / 100.0
+        && expense.date is string
+        && expense.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && validAccountingMonth(expense.billingMonth)
+        && expense.date.matches('^' + expense.billingMonth + '-[0-9]{2}$')
+        && expense.month == expense.billingMonth
+        && expense.description is string
+        && expense.paymentSource in ['mess_fund', 'member_personal_money']
+        && expense.fundIntegrationStatus == 'unavailable'
+        && expense.reimbursementStatus in ['unavailable', 'not_applicable']
+        && expense.receiptReference is string
+        && expense.receiptReference.size() <= 500
+        && expense.allocationTimestamp is string
+        && expense.createdBy is string
+        && expense.createdAt is timestamp
+        && expense.updatedAt is timestamp
+        && expense.status in ['active', 'void']
+        && (
+          expense.status == 'active' && expense.voidReason == null
+          || expense.status == 'void'
+            && expense.voidReason is string
+            && expense.voidReason.size() >= 3
+            && expense.voidReason.size() <= 500
+        )
+        && expense.lastAuditId is string
+        && fixedAllocationAmountsValid(expense)
+        && (
+          (
+            expense.paymentSource == 'mess_fund'
+            && expense.payingMemberId == null
+            && expense.payingMemberName == null
+            && expense.personallyPaidCents == 0
+            && expense.reimbursementStatus == 'not_applicable'
+          )
+          || (
+            expense.paymentSource == 'member_personal_money'
+            && expense.payingMemberId is string
+            && expense.payingMemberName is string
+            && exists(memberPath(messId, expense.payingMemberId))
+            && (
+              !verifyCurrentName
+              || get(memberPath(messId, expense.payingMemberId)).data.name
+                == expense.payingMemberName
+            )
+            && expense.personallyPaidCents == expense.amountCents
+            && expense.reimbursementStatus == 'unavailable'
+          )
+        );
+    }
+
+    function createFixedExpenseIsAudited(messId, expenseId, expense) {
+      let auditPath =
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(expense.lastAuditId);
+      let audit = getAfter(auditPath).data;
+      return canManageMess(messId)
+        && audit is map
+        && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
+        && (audit.action != 'fixed_created'
+          || fixedAllocationPartsPresent(messId, expense.lastAuditId))
+        && (
+          (
+            audit.action == 'fixed_created'
+            && expense.createdBy == request.auth.uid
+            && expense.createdAt == request.time
+            && expense.updatedAt == request.time
+            && expense.status == 'active'
+            && expense.voidReason == null
+          )
+          || (
+            audit.action == 'fixed_restored'
+            && expense.createdBy is string
+          )
+        )
+        && expenseAuditDataMatches(audit, messId, expenseId, audit.action)
+        && audit.after.expenseType == 'fixed';
+    }
+
+    function updateFixedExpenseIsAudited(messId, expenseId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let isVoid = request.resource.data.status == 'void';
+      let action = isVoid ? 'fixed_voided' : 'fixed_updated';
+      return canManageMess(messId)
+        && resource.data.expenseType == 'fixed'
+        && request.resource.data.expenseType == 'fixed'
+        && request.resource.data.messId == resource.data.messId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.amountCents == resource.data.amountCents
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.paymentSource == resource.data.paymentSource
+        && request.resource.data.payingMemberId == resource.data.payingMemberId
+        && request.resource.data.payingMemberName == resource.data.payingMemberName
+        && request.resource.data.personallyPaidCents == resource.data.personallyPaidCents
+        && request.resource.data.allocationMethod == resource.data.allocationMethod
+        && request.resource.data.allocationSnapshot == resource.data.allocationSnapshot
+        && request.resource.data.allocationTimestamp == resource.data.allocationTimestamp
+        && request.resource.data.fundIntegrationStatus == resource.data.fundIntegrationStatus
+        && request.resource.data.reimbursementStatus == resource.data.reimbursementStatus
+        && resource.data.get('fundPaymentStatus', 'unpaid') == 'unpaid'
+        && resource.data.get('fundTransactionId', null) == null
+        && request.resource.data.status in ['active', 'void']
+        && (
+          (
+            !isVoid
+            && resource.data.status == 'active'
+            && changed.hasOnly([
+              'title', 'category', 'date', 'month', 'billingMonth',
+              'description', 'receiptReference', 'updatedAt', 'lastAuditId'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 120
+            && request.resource.data.category in [
+              'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
+              'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies',
+              'Other Fixed Expense'
+            ]
+            && request.resource.data.date is string
+            && request.resource.data.month == request.resource.data.billingMonth
+            && request.resource.data.description is string
+            && request.resource.data.receiptReference is string
+            && request.resource.data.receiptReference.size() <= 500
+          )
+          || (
+            isVoid
+            && resource.data.status == 'active'
+            && changed.hasOnly(['status', 'voidReason', 'updatedAt', 'lastAuditId'])
+            && request.resource.data.voidReason is string
+            && request.resource.data.voidReason.size() >= 3
+            && request.resource.data.voidReason.size() <= 500
+          )
+        )
+        && request.resource.data.updatedAt == request.time
+        && expenseAuditMatches(messId, request.resource.data.lastAuditId, expenseId, action);
+    }
+
+    function updateFixedExpenseFundPayment(messId, expenseId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let transactionId = 'fixed_expense_payment__' + expenseId;
+      let transactionPath = fundTransactionPath(messId, transactionId);
+      return canManageMess(messId)
+        && resource.data.expenseType == 'fixed'
+        && resource.data.messId == messId
+        && resource.data.status == 'active'
+        && resource.data.paymentSource == 'mess_fund'
+        && resource.data.get('fundPaymentStatus', 'unpaid') == 'unpaid'
+        && (!resource.data.keys().hasAny(['fundTransactionId'])
+          || resource.data.fundTransactionId == null)
+        && changed.hasOnly([
+          'fundPaymentStatus', 'fundTransactionId', 'fundPaidAt',
+          'fundPaidBy', 'fundPaidAmountCents', 'updatedAt', 'lastAuditId'
+        ])
+        && request.resource.data.fundPaymentStatus == 'paid'
+        && request.resource.data.fundTransactionId == transactionId
+        && request.resource.data.fundPaidAt == request.time
+        && request.resource.data.fundPaidBy == request.auth.uid
+        && request.resource.data.fundPaidAmountCents == resource.data.amountCents
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastAuditId is string
+        && existsAfter(transactionPath)
+        && getAfter(transactionPath).data.type == 'fixed_expense_payment'
+        && getAfter(transactionPath).data.amountCents == resource.data.amountCents
+        && getAfter(transactionPath).data.relatedRecordId == expenseId
+        && getAfter(transactionPath).data.auditId == request.resource.data.lastAuditId
+        && expenseAuditMatches(
+          messId,
+          request.resource.data.lastAuditId,
+          expenseId,
+          'fixed_paid_from_fund'
+        );
+    }
+
+    function updateMarketExpenseFundPayment(messId, expenseId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let transactionId = 'market_payment__' + expenseId;
+      let transactionPath = fundTransactionPath(messId, transactionId);
+      let transaction = getAfter(transactionPath).data;
+      return canManageMess(messId)
+        && isLegacyExpenseRecord(resource.data)
+        && resource.data.category == 'Bazaar'
+        && resource.data.get('status', 'active') in ['active', 'Active']
+        && resource.data.get('fundPaymentStatus', 'unpaid') == 'unpaid'
+        && (!resource.data.keys().hasAny(['fundTransactionId'])
+          || resource.data.fundTransactionId == null)
+        && changed.hasOnly([
+          'fundPaymentStatus', 'fundTransactionId', 'fundPaidAt',
+          'fundPaidBy', 'fundPaidAmountCents', 'updatedAt'
+        ])
+        && request.resource.data.fundPaymentStatus == 'paid'
+        && request.resource.data.fundTransactionId == transactionId
+        && request.resource.data.fundPaidAt == request.time
+        && request.resource.data.fundPaidBy == request.auth.uid
+        && request.resource.data.fundPaidAmountCents is int
+        && request.resource.data.amount is number
+        && request.resource.data.amount == request.resource.data.fundPaidAmountCents / 100.0
+        && request.resource.data.updatedAt == request.time
+        && transaction is map
+        && transaction.type == 'market_payment'
+        && transaction.amountCents == request.resource.data.fundPaidAmountCents
+        && transaction.relatedRecordId == expenseId
+        && transaction.auditId is string
+        && fundLinkedAuditMatches(
+          messId,
+          transaction.auditId,
+          transactionId,
+          'market_payment',
+          expenseId
+        );
+    }
+
+    function personalExpenseEnabled(messId) {
+      let settingPath =
+        /databases/$(database)/documents/messes/$(messId)/moduleSettings/personalExpense;
+      return exists(settingPath)
+        && get(settingPath).data.messId == messId
+        && get(settingPath).data.enabled == true;
+    }
+
+    function personalExpenseMemberValid(messId, memberId, memberName, verifyCurrentName) {
+      return memberId is string
+        && memberName is string
+        && exists(memberPath(messId, memberId))
+        && (
+          !verifyCurrentName
+          || get(memberPath(messId, memberId)).data.name == memberName
+        );
+    }
+
+    function personalExpenseBaseValid(messId, expense, verifyCurrentName) {
+      return expense.keys().hasOnly([
+          'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
+          'month', 'billingMonth', 'description', 'memberId', 'memberName',
+          'paymentSource', 'payingMemberId', 'payingMemberName',
+          'personallyPaidCents', 'fundIntegrationStatus', 'reimbursementStatus',
+          'receiptReference', 'createdBy', 'createdAt', 'updatedAt', 'status',
+          'voidReason', 'lastAuditId', 'messId',
+          'reimbursementPayableCents', 'reimbursementApprovedBy',
+          'reimbursementApprovedAt', 'reimbursementTransactionId',
+          'reimbursementSettledAt', 'reimbursementSettledBy',
+          'reimbursementSettledCents'
+        ])
+        && expense.expenseType == 'personal'
+        && expense.messId == messId
+        && expense.title is string
+        && expense.title.size() > 0
+        && expense.title.size() <= 120
+        && expense.category in [
+          'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
+          'Personal Transport', 'Other Personal Expense'
+        ]
+        && expense.amountCents is int
+        && expense.amountCents > 0
+        && expense.amount is number
+        && expense.amount == expense.amountCents / 100.0
+        && expense.date is string
+        && expense.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && expense.billingMonth is string
+        && expense.billingMonth.matches('^[0-9]{4}-[0-9]{2}$')
+        && validAccountingMonth(expense.billingMonth)
+        && dateMatchesAccountingMonth(expense.date, expense.billingMonth)
+        && expense.month == expense.billingMonth
+        && expense.description is string
+        && personalExpenseMemberValid(
+          messId,
+          expense.memberId,
+          expense.memberName,
+          verifyCurrentName
+        )
+        && expense.paymentSource in ['mess_fund', 'member_personal_money']
+        && expense.fundIntegrationStatus == 'unavailable'
+        && expense.reimbursementStatus in ['unavailable', 'not_applicable']
+        && expense.receiptReference is string
+        && expense.receiptReference.size() <= 500
+        && expense.createdBy is string
+        && expense.createdAt is timestamp
+        && expense.updatedAt is timestamp
+        && expense.status in ['active', 'void']
+        && (
+          expense.status == 'active' && expense.voidReason == null
+          || expense.status == 'void'
+            && expense.voidReason is string
+            && expense.voidReason.size() >= 3
+            && expense.voidReason.size() <= 500
+        )
+        && expense.lastAuditId is string
+        && !expense.keys().hasAny(['allocationSnapshot', 'allocationMethod'])
+        && (
+          (
+            expense.paymentSource == 'mess_fund'
+            && expense.payingMemberId == null
+            && expense.payingMemberName == null
+            && expense.personallyPaidCents == 0
+            && expense.reimbursementStatus == 'not_applicable'
+          )
+          || (
+            expense.paymentSource == 'member_personal_money'
+            && personalExpenseMemberValid(
+              messId,
+              expense.payingMemberId,
+              expense.payingMemberName,
+              verifyCurrentName
+            )
+            && expense.personallyPaidCents == expense.amountCents
+            && expense.reimbursementStatus == 'unavailable'
+          )
+        );
+    }
+
+    function createPersonalExpenseIsAudited(messId, expenseId, expense) {
+      return canManageMess(messId)
+        && personalExpenseEnabled(messId)
+        && personalExpenseBaseValid(messId, expense, true)
+        && expense.createdBy == request.auth.uid
+        && expense.createdAt == request.time
+        && expense.updatedAt == request.time
+        && expense.status == 'active'
+        && expense.voidReason == null
+        && expenseAuditMatches(messId, expense.lastAuditId, expenseId, 'personal_created')
+        && getAfter(
+          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(expense.lastAuditId)
+        ).data.after.expenseType == 'personal';
+    }
+
+    function restorePersonalExpenseIsAudited(messId, expenseId, expense) {
+      return canManageMess(messId)
+        && personalExpenseEnabled(messId)
+        && personalExpenseBaseValid(messId, expense, false)
+        && expenseAuditMatches(messId, expense.lastAuditId, expenseId, 'personal_restored')
+        && getAfter(
+          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(expense.lastAuditId)
+        ).data.after.expenseType == 'personal';
+    }
+
+    function updatePersonalExpenseIsAudited(messId, expenseId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let isVoid = request.resource.data.status == 'void';
+      let action = isVoid ? 'personal_voided' : 'personal_updated';
+      return canManageMess(messId)
+        && personalExpenseEnabled(messId)
+        && resource.data.expenseType == 'personal'
+        && resource.data.reimbursementStatus != 'pending'
+        && resource.data.reimbursementStatus != 'settled'
+        && request.resource.data.expenseType == 'personal'
+        && request.resource.data.messId == resource.data.messId
+        && request.resource.data.memberId == resource.data.memberId
+        && request.resource.data.memberName == resource.data.memberName
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.amountCents == resource.data.amountCents
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.paymentSource == resource.data.paymentSource
+        && request.resource.data.payingMemberId == resource.data.payingMemberId
+        && request.resource.data.payingMemberName == resource.data.payingMemberName
+        && request.resource.data.personallyPaidCents == resource.data.personallyPaidCents
+        && request.resource.data.fundIntegrationStatus == resource.data.fundIntegrationStatus
+        && request.resource.data.reimbursementStatus == resource.data.reimbursementStatus
+        && request.resource.data.status in ['active', 'void']
+        && (
+          (
+            !isVoid
+            && resource.data.status == 'active'
+            && changed.hasOnly([
+              'title', 'category', 'date', 'month', 'billingMonth',
+              'description', 'receiptReference', 'updatedAt', 'lastAuditId'
+            ])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 120
+            && request.resource.data.category in [
+              'Personal Food', 'Medicine', 'Personal Shopping',
+              'Personal Items', 'Personal Transport', 'Other Personal Expense'
+            ]
+            && request.resource.data.date is string
+            && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && validAccountingMonth(request.resource.data.billingMonth)
+            && dateMatchesAccountingMonth(request.resource.data.date, request.resource.data.billingMonth)
+            && request.resource.data.month == request.resource.data.billingMonth
+            && request.resource.data.description is string
+            && request.resource.data.receiptReference is string
+            && request.resource.data.receiptReference.size() <= 500
+          )
+          || (
+            isVoid
+            && resource.data.status == 'active'
+            && resource.data.reimbursementStatus != 'pending'
+            && resource.data.reimbursementStatus != 'settled'
+            && changed.hasOnly(['status', 'voidReason', 'updatedAt', 'lastAuditId'])
+            && request.resource.data.voidReason is string
+            && request.resource.data.voidReason.size() >= 3
+            && request.resource.data.voidReason.size() <= 500
+          )
+        )
+        && request.resource.data.updatedAt == request.time
+        && expenseAuditMatches(messId, request.resource.data.lastAuditId, expenseId, action);
+    }
+
+    function updatePersonalExpenseForFund(messId, expenseId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let approve = request.resource.data.reimbursementStatus == 'pending';
+      let action = approve ? 'personal_reimbursement_pending' : 'personal_reimbursed';
+      let transactionId = 'personal_reimbursement__' + expenseId;
+      let transactionPath = fundTransactionPath(messId, transactionId);
+      return canManageMess(messId)
+        && resource.data.expenseType == 'personal'
+        && resource.data.get('reimbursementTransactionId', null) == null
+        && resource.data.messId == messId
+        && resource.data.status == 'active'
+        && request.resource.data.expenseType == 'personal'
+        && request.resource.data.messId == messId
+        && request.resource.data.memberId == resource.data.memberId
+        && request.resource.data.memberName == resource.data.memberName
+        && request.resource.data.amountCents == resource.data.amountCents
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.paymentSource == resource.data.paymentSource
+        && request.resource.data.payingMemberId == resource.data.payingMemberId
+        && request.resource.data.payingMemberName == resource.data.payingMemberName
+        && request.resource.data.personallyPaidCents == resource.data.personallyPaidCents
+        && request.resource.data.fundIntegrationStatus == resource.data.fundIntegrationStatus
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastAuditId is string
+        && (
+          (
+            approve
+            && resource.data.paymentSource == 'member_personal_money'
+            && resource.data.reimbursementStatus == 'unavailable'
+            && resource.data.personallyPaidCents == resource.data.amountCents
+            && changed.hasOnly([
+              'reimbursementStatus', 'reimbursementPayableCents',
+              'reimbursementApprovedBy', 'reimbursementApprovedAt',
+              'updatedAt', 'lastAuditId'
+            ])
+            && request.resource.data.reimbursementPayableCents
+              == resource.data.personallyPaidCents
+            && request.resource.data.reimbursementApprovedBy == request.auth.uid
+            && request.resource.data.reimbursementApprovedAt == request.time
+          )
+          || (
+            !approve
+            && resource.data.reimbursementStatus == 'pending'
+            && request.resource.data.reimbursementStatus == 'settled'
+            && changed.hasOnly([
+              'reimbursementStatus', 'reimbursementTransactionId',
+              'reimbursementSettledAt', 'reimbursementSettledBy',
+              'reimbursementSettledCents', 'updatedAt', 'lastAuditId'
+            ])
+            && request.resource.data.reimbursementTransactionId == transactionId
+            && request.resource.data.reimbursementSettledAt == request.time
+            && request.resource.data.reimbursementSettledBy == request.auth.uid
+            && request.resource.data.reimbursementSettledCents
+              == resource.data.reimbursementPayableCents
+            && existsAfter(transactionPath)
+            && getAfter(transactionPath).data.type == 'personal_reimbursement'
+            && getAfter(transactionPath).data.amountCents
+              == resource.data.reimbursementPayableCents
+            && getAfter(transactionPath).data.relatedRecordId == expenseId
+            && getAfter(transactionPath).data.auditId == request.resource.data.lastAuditId
+          )
+        )
+        && expenseAuditMatches(messId, request.resource.data.lastAuditId, expenseId, action);
+    }
+
+    function personalExpenseSettingIsAudited(messId) {
+      let data = request.resource.data;
+      let action = data.enabled ? 'personal_expense_enabled' : 'personal_expense_disabled';
+      return canManageMess(messId)
+        && data.keys().hasOnly([
+          'enabled', 'messId', 'updatedBy', 'updatedAt', 'lastAuditId'
+        ])
+        && data.enabled is bool
+        && data.messId == messId
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time
+        && expenseAuditMatches(
+          messId,
+          data.lastAuditId,
+          'moduleSettings/personalExpense',
+          action
+        )
+        && getAfter(
+          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(data.lastAuditId)
+        ).data.after.enabled == data.enabled;
+    }
+
+    function isLegacyExpenseRecord(expense) {
+      return !expense.keys().hasAny(['expenseType'])
+        || expense.expenseType == 'bazaar';
+    }
+
+    function isMemberAcceptanceAudit(messId) {
+      let userProfile = getAfter(profilePath(request.auth.uid)).data;
+      let invitationBefore = get(
+        invitationPath(messId, userProfile.invitationEmail)
+      ).data;
+      let invitationAfter = getAfter(
+        invitationPath(messId, userProfile.invitationEmail)
+      ).data;
+      let memberBefore = get(
+        memberPath(messId, request.resource.data.targetMemberId)
+      ).data;
+      let memberAfter = getAfter(
+        memberPath(messId, request.resource.data.targetMemberId)
+      ).data;
+      return signedIn()
+        && !exists(profilePath(request.auth.uid))
+        && request.resource.data.keys().hasOnly([
+          'messId', 'actorUid', 'actorRole', 'targetMemberId', 'targetUid',
+          'targetInvitationId', 'action', 'beforeStatus', 'afterStatus',
+          'createdAt'
+        ])
+        && hasVerifiedInvitationIdentity(userProfile.email)
+        && userProfile.messId == messId
+        && userProfile.memberId == request.resource.data.targetMemberId
+        && userProfile.invitationId == request.resource.data.targetInvitationId
+        && request.resource.data.targetUid == request.auth.uid
+        && request.resource.data.targetInvitationId is string
+        && invitationBefore.status == 'pending'
+        && invitationAfter.status == 'accepted'
+        && invitationAfter.acceptedUid == request.auth.uid
+        && invitationAfter.invitationId == request.resource.data.targetInvitationId
+        && invitationAfter.memberId == request.resource.data.targetMemberId
+        && memberBefore.accessStatus == 'pending'
+        && memberAfter.accessStatus == 'active'
+        && memberAfter.authUid == request.auth.uid
+        && memberAfter.invitationId == request.resource.data.targetInvitationId
+        && userProfile.role == 'viewer'
+        && userProfile.accountType == 'mess_member'
+        && request.resource.data.messId == messId
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorRole == 'viewer'
+        && request.resource.data.action == 'invitation_accepted'
+        && request.resource.data.beforeStatus == 'pending'
+        && request.resource.data.afterStatus == 'active'
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function isValidInvitationCreate(messId, email) {
+      let member = getAfter(memberPath(messId, request.resource.data.memberId)).data;
+      return canManageMess(messId)
+        && request.resource.data.keys().hasOnly([
+          'invitationId', 'messId', 'memberId', 'memberName', 'email',
+          'role', 'permissions', 'invitedBy', 'status', 'createdAt'
+        ])
+        && request.resource.data.email == email
+        && request.resource.data.memberName is string
+        && request.resource.data.messId == messId
+        && request.resource.data.role == 'viewer'
+        && request.resource.data.permissions is list
+        && request.resource.data.permissions.size() == 0
+        && request.resource.data.invitedBy == request.auth.uid
+        && request.resource.data.invitationId is string
+        && request.resource.data.memberId is string
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && member.invitationEmail == email
+        && member.name == request.resource.data.memberName
+        && member.invitationId == request.resource.data.invitationId
+        && member.accessStatus == 'pending'
+        && member.role == 'viewer'
+        && member.permissions.size() == 0
+        && member.status == 'Active';
+    }
+
+    function isInvitationAcceptance(messId, email) {
+      let member = getAfter(memberPath(messId, resource.data.memberId)).data;
+      let userProfile = getAfter(profilePath(request.auth.uid)).data;
+      return hasVerifiedInvitationIdentity(email)
+        && resource.data.status == 'pending'
+        && resource.data.email == email
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'acceptedUid', 'acceptedAt'])
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedUid == request.auth.uid
+        && request.resource.data.acceptedAt == request.time
+        && member.authUid == request.auth.uid
+        && member.accessStatus == 'active'
+        && member.invitationId == resource.data.invitationId
+        && userProfile.messId == messId
+        && userProfile.memberId == resource.data.memberId
+        && userProfile.role == 'viewer'
+        && userProfile.accountType == 'mess_member'
+        && userProfile.status == 'active';
+    }
+
+    function isManagerInvitationStateChange(messId, email) {
+      let member = getAfter(memberPath(messId, resource.data.memberId)).data;
+      let nextStatus = request.resource.data.status;
+      let updates = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && request.resource.data.email == email
+        && member.invitationEmail == email
+        && member.invitationId == resource.data.invitationId
+        && (
+          (
+            resource.data.status == 'pending'
+            && nextStatus == 'revoked'
+            && updates.hasOnly(['status', 'revokedAt'])
+            && request.resource.data.revokedAt == request.time
+            && member.accessStatus == 'revoked'
+          )
+          || (
+            resource.data.status == 'accepted'
+            && nextStatus == 'deactivated'
+            && updates.hasOnly(['status', 'deactivatedAt'])
+            && request.resource.data.deactivatedAt == request.time
+            && member.accessStatus == 'deactivated'
+            && getAfter(profilePath(resource.data.acceptedUid)).data.status == 'disabled'
+          )
+          || (
+            resource.data.status == 'deactivated'
+            && nextStatus == 'accepted'
+            && updates.hasOnly(['status', 'reactivatedAt'])
+            && request.resource.data.reactivatedAt == request.time
+            && member.accessStatus == 'active'
+            && getAfter(profilePath(resource.data.acceptedUid)).data.status == 'active'
+          )
+        );
+    }
+
+    function isManagerMemberCreate(messId, memberId) {
+      let member = request.resource.data;
+      return canManageMess(messId)
+        && member.keys().hasOnly([
+          'name', 'mobile', 'room', 'rent', 'advance', 'joiningDate',
+          'cookBill', 'due', 'status', 'accessStatus', 'invitationEmail',
+          'invitationId', 'role', 'permissions'
+        ])
+        && !member.keys().hasAny(['authUid', 'acceptedAt'])
+        && member.name is string
+        && member.name.size() > 0
+        && member.status in ['Active', 'Inactive', 'active', 'inactive']
+        && (
+          !member.keys().hasAny(['permissions'])
+          || (
+            member.permissions is list
+            && member.permissions.size() == 0
+          )
+        )
+        && (
+          (
+            (!member.keys().hasAny(['accessStatus'])
+              || member.accessStatus == 'unlinked')
+            && (!member.keys().hasAny(['invitationEmail']) || member.invitationEmail == null)
+            && !member.keys().hasAny(['invitationId', 'role'])
+          )
+          || (
+            member.accessStatus == 'pending'
+            && member.status in ['Active', 'active']
+            && member.invitationEmail is string
+            && member.invitationEmail.size() > 0
+            && member.invitationId is string
+            && member.role == 'viewer'
+            && hasMatchingNewInvitation(
+              messId,
+              member.invitationEmail,
+              memberId,
+              member.invitationId
+            )
+          )
+        );
+    }
+
+    function hasMatchingNewInvitation(messId, email, memberId, invitationId) {
+      let invitation = getAfter(invitationPath(messId, email)).data;
+      return invitation.status == 'pending'
+        && invitation.email == email
+        && invitation.messId == messId
+        && invitation.memberId == memberId
+        && invitation.invitationId == invitationId;
+    }
+
+    function isManagerMemberBusinessUpdate(messId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && changed.hasOnly([
+          'name', 'mobile', 'room', 'rent', 'advance', 'joiningDate',
+          'cookBill', 'due', 'status'
+        ])
+        && (
+          !changed.hasAny(['status'])
+          || (
+            (!resource.data.keys().hasAny(['accessStatus'])
+              || resource.data.accessStatus == 'unlinked')
+            && (!request.resource.data.keys().hasAny(['accessStatus'])
+              || request.resource.data.accessStatus == 'unlinked')
+          )
+        );
+    }
+
+    function isManagerMemberRevocation(messId, memberId) {
+      let invitation = getAfter(
+        invitationPath(messId, resource.data.invitationEmail)
+      ).data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && resource.data.accessStatus == 'pending'
+        && request.resource.data.accessStatus == 'revoked'
+        && changed.hasOnly(['accessStatus'])
+        && invitation.status == 'revoked'
+        && invitation.memberId == memberId
+        && invitation.invitationId == resource.data.invitationId;
+    }
+
+    function isManagerMemberDeactivation(messId, memberId) {
+      let invitation = getAfter(
+        invitationPath(messId, resource.data.invitationEmail)
+      ).data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && resource.data.accessStatus == 'active'
+        && resource.data.authUid is string
+        && request.resource.data.accessStatus == 'deactivated'
+        && request.resource.data.status == 'Inactive'
+        && changed.hasOnly(['accessStatus', 'status'])
+        && invitation.status == 'deactivated'
+        && invitation.memberId == memberId
+        && invitation.invitationId == resource.data.invitationId
+        && getAfter(profilePath(resource.data.authUid)).data.status == 'disabled';
+    }
+
+    function isManagerMemberReactivation(messId, memberId) {
+      let invitation = getAfter(
+        invitationPath(messId, resource.data.invitationEmail)
+      ).data;
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && resource.data.accessStatus == 'deactivated'
+        && resource.data.authUid is string
+        && request.resource.data.accessStatus == 'active'
+        && request.resource.data.status == 'Active'
+        && changed.hasOnly(['accessStatus', 'status'])
+        && invitation.status == 'accepted'
+        && invitation.memberId == memberId
+        && invitation.invitationId == resource.data.invitationId
+        && getAfter(profilePath(resource.data.authUid)).data.status == 'active';
+    }
+
+    function isManagerUnlinkedMemberDeactivation(messId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && (!resource.data.keys().hasAny(['accessStatus'])
+          || resource.data.accessStatus == 'unlinked')
+        && !resource.data.keys().hasAny(['authUid', 'invitationId'])
+        && request.resource.data.accessStatus == 'deactivated'
+        && request.resource.data.status == 'Inactive'
+        && changed.hasOnly(['accessStatus', 'status']);
+    }
+
+    function isManagerUnlinkedMemberReactivation(messId) {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return canManageMess(messId)
+        && resource.data.accessStatus == 'deactivated'
+        && !resource.data.keys().hasAny(['authUid', 'invitationId'])
+        && request.resource.data.accessStatus == 'unlinked'
+        && request.resource.data.status == 'Active'
+        && changed.hasOnly(['accessStatus', 'status']);
+    }
+
+    function isManagerMemberStateChange(messId, memberId) {
+      let status = resource.data.get('accessStatus', 'unlinked');
+      return (status == 'unlinked' && isManagerUnlinkedMemberDeactivation(messId))
+        || (status == 'pending' && isManagerMemberRevocation(messId, memberId))
+        || (status == 'active' && isManagerMemberDeactivation(messId, memberId))
+        || (status == 'deactivated' && (
+          isManagerUnlinkedMemberReactivation(messId)
+          || isManagerMemberReactivation(messId, memberId)
+        ));
+    }
+
+    function legacyAccountLinkPath(email) {
+      return /databases/$(database)/documents/legacyAccountLinks/$(email.trim().lower());
+    }
+
+    function isArchivedUsernameProfile(uid, data) {
+      return data.get('username', '') == uid && !data.keys().hasAny(['accountType']);
+    }
+
+    function matchesLegacyAccount(uid) {
+      let linked = request.resource.data;
+      let approval = get(legacyAccountLinkPath(request.auth.token.email)).data;
+      let original = get(profilePath(approval.legacyUsername)).data;
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && uid == request.auth.uid
+        && approval.state == 'approved'
+        && approval.uid == uid
+        && approval.legacyUsername != uid
+        && isArchivedUsernameProfile(approval.legacyUsername, original)
+        && original.email.trim().lower() == request.auth.token.email.trim().lower()
+        && linked.keys().hasOnly(['username', 'email', 'messId', 'role', 'status', 'legacyUsername'])
+        && linked.legacyUsername == approval.legacyUsername
+        && linked.username == original.username
+        && linked.email == request.auth.token.email
+        && linked.role == original.role
+        && linked.role == approval.role
+        && linked.role in ['admin', 'manager', 'viewer', 'user']
+        && linked.status == original.get('status', 'active')
+        && linked.status == approval.profileStatus
+        && linked.status in ['active', 'Active']
+        && linked.messId == original.get('messId', 'legacy_default')
+        && linked.messId == approval.messId;
+    }
+
+    function isNewManagerSignup(uid) {
+      let userPath = profilePath(uid);
+      let messPath = /databases/$(database)/documents/messes/$(uid);
+      let settingsPath = /databases/$(database)/documents/messes/$(uid)/settings/mess_settings;
+      let user = getAfter(userPath).data;
+      let mess = getAfter(messPath).data;
+      let settings = getAfter(settingsPath).data;
+      return signedIn()
+        && uid == request.auth.uid
+        && user.email == request.auth.token.email
+        && !exists(legacyAccountLinkPath(user.email))
+        && !exists(userPath) && !exists(messPath) && !exists(settingsPath)
+        && user.keys().hasOnly(['username', 'email', 'role', 'accountType', 'messId', 'status', 'createdAt'])
+        && user.username is string
+        && user.username.size() > 0
+        && user.role == 'manager'
+        && user.accountType == 'mess_manager'
+        && user.messId == uid
+        && user.status == 'active'
+        && mess.keys().hasOnly(['name', 'ownerUid', 'createdAt'])
+        && mess.ownerUid == uid
+        && mess.name is string
+        && mess.name.size() > 0
+        && settings.keys().hasOnly(['messName', 'adminName'])
+        && settings.messName == mess.name
+        && settings.adminName == user.username;
+    }
+
+    match /legacyAccountLinks/{email} {
+      allow get: if signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.trim().lower() == email
+        && (resource == null || resource.data.state != 'approved' || resource.data.uid == request.auth.uid);
+      allow list, write: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn()
+        && (
+          uid == request.auth.uid
+          || (
+            canManageMess(resource.data.messId)
+            && resource.data.accountType == 'mess_member'
+          )
+        );
+
+      allow list: if isAdmin() && resource.data.messId == profile().messId;
+
+      allow create: if isNewManagerSignup(uid)
+        || (request.resource.data.get('accountType', '') == 'mess_member' && isInvitedMemberProfileCreate(uid))
+        || matchesLegacyAccount(uid)
+        || (
+          isAdmin()
+          && request.resource.data.email is string
+          && request.resource.data.role in ['admin', 'manager']
+            && request.resource.data.accountType == 'user'
+            && request.resource.data.messId == profile().messId
+            && !exists(legacyAccountLinkPath(request.resource.data.email))
+        );
+
+      allow update: if (
+        isAdminOf(resource.data.messId)
+        && !isArchivedUsernameProfile(uid, resource.data)
+        && request.resource.data.messId == resource.data.messId
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.get('accountType', '') == resource.data.get('accountType', '')
+        && request.resource.data.get('legacyUsername', '') == resource.data.get('legacyUsername', '')
+      ) || (
+        canManageMess(resource.data.messId)
+        && resource.data.accountType == 'mess_member'
+        && resource.data.role == 'viewer'
+        && request.resource.data.messId == resource.data.messId
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.accountType == resource.data.accountType
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['active', 'disabled']
+      );
+
+      allow delete: if isAdminOf(resource.data.messId) && !isArchivedUsernameProfile(uid, resource.data);
+    }
+
+    match /messes/{messId} {
+      allow read: if belongsToMess(messId);
+      allow create: if isAdminOf(messId) || isNewManagerSignup(messId);
+      allow update, delete: if isAdminOf(messId);
+
+      match /settings/mess_settings {
+        allow create: if isNewManagerSignup(messId);
+      }
+
+      match /{collectionName}/{document=**} {
+        allow read: if collectionName in [
+            'meals', 'expenses', 'menus', 'activities', 'settings', 'bills',
+            'invoices', 'payments', 'rooms', 'notices', 'reports'
+          ]
+          && belongsToMess(messId)
+          && canReadMessCollection(messId, collectionName);
+        allow create: if canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
+        allow update: if canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
+          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
+        allow delete: if canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
+      }
+
+
+      match /expenses/{expenseId} {
+        allow read: if belongsToMess(messId)
+          && canReadMessCollection(messId, 'expenses');
+        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
+          && (isLegacyExpenseRecord(request.resource.data)
+            ? canManageMess(messId)
+            : request.resource.data.expenseType == 'fixed'
+              && createFixedExpenseIsAudited(messId, expenseId, request.resource.data));
+        allow update: if accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && (request.resource.data.get('fundPaymentStatus', 'unpaid') == 'paid'
+            ? (isLegacyExpenseRecord(resource.data)
+              ? updateMarketExpenseFundPayment(messId, expenseId)
+              : updateFixedExpenseFundPayment(messId, expenseId))
+            : (isLegacyExpenseRecord(resource.data)
+              ? updateLegacyExpense(messId, expenseId)
+              : updateFixedExpenseIsAudited(messId, expenseId)));
+        allow delete: if false;
+      }
+
+      function updateLegacyExpense(messId, expenseId) {
+        return canManageMess(messId)
+          && isLegacyExpenseRecord(resource.data)
+          && isLegacyExpenseRecord(request.resource.data)
+          && resource.data.get('status', 'active') != 'void'
+          && (
+            request.resource.data.get('status', 'active') != 'void'
+            || (
+              request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['status', 'voidReason', 'updatedAt', 'lastAuditId'])
+              && request.resource.data.voidReason is string
+              && request.resource.data.voidReason.trim().size() >= 3
+              && request.resource.data.voidReason.size() <= 500
+              && request.resource.data.updatedAt == request.time
+              && expenseAuditMatches(messId, request.resource.data.lastAuditId, expenseId, 'legacy_expense_voided')
+            )
+          )
+          && !resource.data.keys().hasAny([
+            'fundPaymentStatus', 'fundTransactionId', 'fundPaidAt',
+            'fundPaidBy', 'fundPaidAmountCents'
+          ])
+          && !request.resource.data.keys().hasAny([
+            'fundPaymentStatus', 'fundTransactionId', 'fundPaidAt',
+            'fundPaidBy', 'fundPaidAmountCents'
+          ]);
+      }
+
+      match /personalExpenses/{expenseId} {
+        allow read: if canManageMess(messId);
+        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
+          && (createPersonalExpenseIsAudited(messId, expenseId, request.resource.data)
+            || restorePersonalExpenseIsAudited(messId, expenseId, request.resource.data));
+        allow update: if accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && (updatePersonalExpenseIsAudited(messId, expenseId)
+            || updatePersonalExpenseForFund(messId, expenseId));
+        allow delete: if false;
+      }
+
+      match /moduleSettings/{settingId} {
+        allow read: if settingId == 'personalExpense'
+          && canManageMess(messId);
+        allow create, update: if settingId == 'personalExpense'
+          && personalExpenseSettingIsAudited(messId);
+        allow delete: if false;
+      }
+
+      match /members/{memberId} {
+        allow get: if canManageMess(messId)
+          || canReadLegacyMemberList(messId)
+          || canReadOwnMembership(messId, memberId)
+          || canReadPendingInvitedMember(messId, memberId);
+        allow list: if canManageMess(messId)
+          || canReadLegacyMemberList(messId)
+          || memberHasPermission(messId, 'view_member_directory');
+        allow create: if isManagerMemberCreate(messId, memberId);
+        allow update: if isInvitedMemberAcceptance(messId, memberId)
+          || isManagerMemberBusinessUpdate(messId)
+          || isManagerMemberStateChange(messId, memberId);
+        allow delete: if false;
+      }
+
+      match /invitations/{email} {
+        allow get: if canManageMess(messId)
+          || (
+            signedIn()
+            && request.auth.token.email == email
+            && resource.data.email == email
+            && resource.data.status == 'pending'
+          );
+        allow list: if canManageMess(messId);
+        allow create: if isValidInvitationCreate(messId, email);
+        allow update: if isInvitationAcceptance(messId, email)
+          || isManagerInvitationStateChange(messId, email);
+        allow delete: if false;
+      }
+
+      match /membershipAudit/{auditId} {
+        allow read: if canManageMess(messId);
+        allow create: if request.resource.data.get('recordType', '') == 'expense'
+          ? isManagerExpenseAudit(messId, auditId)
+          : request.resource.data.get('recordType', '') == 'fund'
+            ? isManagerFundAudit(messId)
+            : isManagerMembershipAudit(messId) || isMemberAcceptanceAudit(messId);
+        allow update, delete: if false;
+
+        match /allocationParts/{partId} {
+          allow create: if isManagerExpenseAllocationPart(messId, auditId, partId);
+          allow read, update, delete: if false;
+        }
+      }
+
+      match /fundTransactions/{transactionId} {
+        allow read: if canManageMess(messId);
+        allow create: if createFundTransactionIsAudited(
+          messId,
+          transactionId,
+          request.resource.data
+        );
+        allow update, delete: if false;
+      }
+
+      match /fundReconciliations/{reconciliationId} {
+        allow read: if canManageMess(messId);
+        allow create: if createFundReconciliationIsAudited(
+          messId,
+          reconciliationId,
+          request.resource.data
+        );
+        allow update, delete: if false;
+      }
+
+      match /deposits/{depositId} {
+        allow read: if belongsToMess(messId)
+          && canReadMessCollection(messId, 'deposits');
+        allow create: if createFundDepositIsAudited(
+          messId,
+          depositId,
+          request.resource.data
+        ) && accountingPeriodIsOpen(messId, request.resource.data);
+        allow update: if canManageMess(messId)
+          && accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && !resource.data.keys().hasAny(['fundTransactionId'])
+          && !request.resource.data.keys().hasAny(['fundTransactionId']);
+        allow delete: if canManageMess(messId)
+          && accountingPeriodIsOpen(messId, resource.data)
+          && !resource.data.keys().hasAny(['fundTransactionId']);
+      }
+
+      match /subscriptionPlans/{planId} {
+        allow read: if canManageMess(messId);
+        allow create: if isAdminOf(messId)
+          && validSubscriptionPlan(messId, planId, request.resource.data, true);
+        allow update: if isAdminOf(messId)
+          && validSubscriptionPlan(messId, planId, request.resource.data, false)
+          && resource.data.planId == request.resource.data.planId
+          && resource.data.messId == request.resource.data.messId;
+        allow delete: if false;
+      }
+
+      match /subscriptionSettings/{settingId} {
+        allow read: if canManageMess(messId);
+        allow create: if settingId == 'config'
+          && isAdminOf(messId)
+          && validSubscriptionSettings(messId, request.resource.data);
+        allow update: if settingId == 'config'
+          && isAdminOf(messId)
+          && validSubscriptionSettings(messId, request.resource.data)
+          && resource.data.messId == request.resource.data.messId;
+        allow delete: if false;
+      }
+
+      match /subscriptionPayments/{paymentId} {
+        allow read: if canManageMess(messId);
+        allow create: if canManageMess(messId)
+          && request.resource.data.status == 'pending'
+          && validSubscriptionPayment(messId, paymentId, request.resource.data, true);
+        allow update: if isAdminOf(messId)
+          && validSubscriptionPayment(messId, paymentId, request.resource.data, false)
+          && resource.data.status in ['pending', 'approved']
+          && validSubscriptionPaymentStatusTransition(
+            resource.data.status,
+            request.resource.data.status
+          )
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'reviewedAt', 'reviewedBy', 'notes', 'updatedAt'
+          ])
+          && request.resource.data.reviewedAt == request.time
+          && request.resource.data.reviewedBy == request.auth.uid
+          && resource.data.paymentId == request.resource.data.paymentId
+          && resource.data.messId == request.resource.data.messId
+          && request.resource.data.payerUid == resource.data.payerUid
+          && request.resource.data.amountCents == resource.data.amountCents
+          && request.resource.data.planId == resource.data.planId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.reference == resource.data.reference
+          && request.resource.data.provider == resource.data.provider
+          && request.resource.data.method == resource.data.method
+          && request.resource.data.planName == resource.data.planName;
+        allow delete: if false;
+      }
+
+      match /monthlyCloseControl/{controlId} {
+        allow get: if controlId == 'sequence' && canManageMess(messId);
+        allow list, create, update, delete: if false;
+      }
+
+      match /monthlyCloses/{month} {
+        allow read: if canManageMess(messId);
+        allow create: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseStateCreate(messId, month, profile());
+        allow update: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseStateUpdate(messId, month, profile());
+        allow delete: if false;
+      }
+
+      match /monthlyCloseEvents/{eventId} {
+        allow read: if canManageMess(messId);
+        allow create: if signedIn() && request.auth.token.email_verified == true
+          && validMonthlyCloseEventCreate(messId, eventId);
+        allow update, delete: if false;
+      }
+    }
+
+    match /{legacyCollection}/{legacyDocument} {
+      allow read: if legacyCollection != 'users'
+        && legacyCollection != 'messes'
+        && belongsToMess('legacy_default')
+        && canReadMessCollection('legacy_default', legacyCollection);
+      allow write: if false;
+    }
+  }
+}

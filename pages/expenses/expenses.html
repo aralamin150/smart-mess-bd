@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>
+
+Smart Mess BD - Expenses
+
+</title>
+
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+rel="stylesheet">
+
+<link rel="stylesheet"
+href="../../assets/css/style.css">
+
+<link rel="stylesheet"
+href="../../assets/css/darkmode.css">
+
+<link rel="stylesheet"
+href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+<style>
+
+body{
+
+background:#f4f7fb;
+
+font-family:Segoe UI;
+
+}
+
+.top-header{
+
+background:
+
+linear-gradient(
+
+135deg,
+
+#008f4c,
+
+#001f3f
+
+);
+
+padding:20px 40px;
+
+display:flex;
+
+justify-content:space-between;
+
+align-items:center;
+
+color:white;
+
+}
+
+.logo-box{
+
+display:flex;
+
+align-items:center;
+
+gap:15px;
+
+}
+
+.logo-box img{
+
+width:70px;
+
+height:70px;
+
+border-radius:50%;
+
+background:white;
+
+padding:5px;
+
+}
+
+.main-card{
+
+background:white;
+
+padding:40px;
+
+border-radius:25px;
+
+margin-top:40px;
+
+box-shadow:0 10px 30px rgba(0,0,0,0.08);
+
+}
+
+.form-control,
+.form-select{
+
+height:52px;
+
+border-radius:12px;
+
+}
+
+.save-btn{
+
+height:52px;
+
+border-radius:12px;
+
+font-size:18px;
+
+font-weight:bold;
+
+}
+
+.table thead{
+
+background:#001f3f;
+
+color:white;
+
+}
+
+.footer-section{
+
+margin-top:60px;
+
+background:#001f3f;
+
+color:white;
+
+padding:40px 20px;
+
+}
+
+.help-box{
+
+background:#008f4c;
+
+padding:20px;
+
+border-radius:15px;
+
+}
+
+.summary-card{
+
+background:#008f4c;
+
+color:white;
+
+padding:25px;
+
+border-radius:20px;
+
+text-align:center;
+
+font-size:22px;
+
+font-weight:bold;
+
+}
+
+</style>
+
+<link rel="stylesheet" href="../../assets/css/responsive.css">
+</head>
+<!-- Premium Navigation -->
+
+<div class="d-flex justify-content-center flex-wrap gap-2 mb-4">
+
+<a href="../../index.html"
+class="btn btn-success rounded-pill px-4">
+🏠 Home
+</a>
+
+<a href="../../dashboard.html"
+class="btn btn-info text-white rounded-pill px-4">
+📋 Dashboard
+</a>
+
+<a href="../reports/reports.html"
+class="btn btn-primary rounded-pill px-4">
+📊 Reports
+</a>
+
+<a href="../settings/settings.html"
+class="btn btn-warning rounded-pill px-4">
+⚙️ Settings
+</a>
+
+<a href="../../developer.html"
+class="btn btn-dark rounded-pill px-4">
+👨‍💻 Developer
+</a>
+
+<button
+onclick="history.back()"
+class="btn btn-danger rounded-pill px-4">
+⬅ Back
+</button>
+
+</div>
+<body>
+<!-- LOADER -->
+
+<div id="loader">
+
+<div class="spinner-box">
+
+<div class="spinner-border text-light"
+role="status">
+
+</div>
+
+<h4 class="mt-4">
+
+Loading Smart Mess BD...
+
+</h4>
+
+</div>
+
+</div>
+<!-- HEADER -->
+
+<div class="top-header">
+
+<div class="logo-box">
+
+<img src="../../assets/images/logo.png">
+
+<div>
+
+<h2>
+
+Smart Mess BD
+
+</h2>
+
+<p>
+
+Smart Expense Management
+
+</p>
+
+</div>
+
+</div>
+
+<h3>
+
+Expense Panel
+
+</h3>
+
+</div>
+
+<!-- MAIN -->
+
+<div class="container">
+
+<div class="main-card">
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+
+<h2>
+
+Add Bazar Bill and Expenses
+
+</h2>
+
+<button
+class="btn btn-success"
+onclick="window.history.back()">
+
+← Dashboard
+
+</button>
+
+</div>
+
+<!-- SUMMARY -->
+
+<div class="row mb-5">
+
+<div class="col-md-6">
+
+<div class="summary-card">
+
+Food Expense:
+<span id="foodExpense">
+
+0
+
+</span>
+
+৳
+
+</div>
+
+</div>
+
+<div class="col-md-6">
+
+<div class="summary-card bg-dark">
+
+Fixed Bills:
+<span id="fixedExpense">
+
+0
+
+</span>
+
+৳
+
+</div>
+
+</div>
+
+</div>
+
+<!-- FORM -->
+
+<!-- Bazaar Bill Entry -->
+
+<div id="bazaarBudgetAlert" class="alert alert-warning" role="status" hidden></div>
+
+<form id="expenseForm" class="row g-3">
+
+<div class="col-md-4">
+<label>বাজার করেছেন</label>
+<select
+id="expenseBy"
+class="form-select"
+required>
+<option value="">
+Select Member
+</option>
+</select>
+</div>
+
+<div class="col-md-4">
+<label>তারিখ</label>
+<input
+type="date"
+id="expenseDate"
+class="form-control"
+required>
+</div>
+
+<div class="col-md-4">
+<label>মোট বিল</label>
+<input
+type="text"
+id="grandTotal"
+class="form-control"
+value="0"
+readonly>
+</div>
+
+<hr class="mt-4 mb-3">
+
+<div class="col-md-3">
+<label>আইটেম</label>
+<select
+id="itemName"
+class="form-select">
+
+<option value="">
+Select Item
+</option>
+
+<option>Rice</option>
+<option>Fish</option>
+<option>Meat</option>
+<option>Oil</option>
+<option>Vegetables</option>
+<option>Egg</option>
+<option>Milk</option>
+<option>Spice</option>
+<option>Fruit</option>
+<option>Other</option>
+
+</select>
+</div>
+
+<div class="col-md-3">
+<label>Custom Item</label>
+<input
+type="text"
+id="customItem"
+class="form-control"
+placeholder="Other হলে লিখুন">
+</div>
+
+<div class="col-md-2">
+<label>Qty</label>
+<input
+type="number"
+step="0.01"
+id="itemQty"
+class="form-control">
+</div>
+
+<div class="col-md-2">
+<label>Unit</label>
+<select
+id="itemUnit"
+class="form-select">
+
+<option>Kg</option>
+<option>Liter</option>
+<option>Pcs</option>
+<option>Dozen</option>
+<option>Packet</option>
+<option>Bundle</option>
+
+</select>
+</div>
+
+<div class="col-md-2">
+<label>Amount</label>
+<input
+type="number"
+id="itemAmount"
+class="form-control">
+</div>
+
+<div class="col-12">
+
+<button
+type="button"
+id="addItemBtn"
+class="btn btn-success">
+
+➕ Add Item
+
+</button>
+
+</div>
+
+</form>
+<div class="table-responsive mt-4">
+
+<table class="table table-bordered">
+
+<thead>
+
+<tr>
+
+<th>Item</th>
+
+<th>Qty</th>
+
+<th>Unit</th>
+
+<th>Amount</th>
+
+<th>Action</th>
+
+</tr>
+
+</thead>
+
+<tbody id="billItems">
+
+</tbody>
+
+</table>
+
+</div>
+
+<div class="mt-3">
+
+<button
+id="saveBillBtn"
+class="btn btn-primary w-100">
+
+💾 Save Bazaar Bill
+
+</button>
+
+</div>
+
+<hr class="my-5">
+<!-- FILTER -->
+
+<div class="row g-3 mb-4">
+
+<div class="col-md-6">
+
+<input
+type="text"
+id="searchExpense"
+class="form-control"
+placeholder="🔍 Search Member">
+
+</div>
+
+<div class="col-md-6">
+
+<input
+type="date"
+id="filterExpenseDate"
+class="form-control">
+
+</div>
+
+</div>
+<!-- TABLE -->
+
+<h2>
+Bazar and
+Expense History
+
+</h2>
+
+<div class="table-responsive">
+
+<table class="table table-bordered mt-4">
+
+<thead>
+
+<tr>
+
+<th>Date</th>
+
+<th>Member</th>
+
+<th>Category</th>
+
+<th>Amount</th>
+
+<th>Description</th>
+
+<th>Status</th>
+
+<th>Action</th>
+
+</tr>
+
+</thead>
+
+<tbody id="expenseTable">
+
+</tbody>
+
+</table>
+
+</div>
+
+<hr class="my-5">
+<div id="expenseManagementStatus" class="alert" role="status" hidden></div>
+
+<section id="fixedExpensePanel" class="card shadow-sm p-4 mb-5" hidden>
+  <h2 data-lang="Fixed Expense Management">Fixed Expense Management</h2>
+  <p data-lang="Select eligible members manually for every expense. Allocations and historical amounts cannot be changed after saving.">
+    Select eligible members manually for every expense. Allocations and historical amounts cannot be changed after saving.
+  </p>
+  <form id="fixedExpenseForm" class="row g-3">
+    <div class="col-md-4">
+      <label for="fixedTitle" data-lang="Expense title">Expense title</label>
+      <input id="fixedTitle" class="form-control" maxlength="120" required>
+    </div>
+    <div class="col-md-4">
+      <label for="fixedCategory" data-lang="Category">Category</label>
+      <select id="fixedCategory" class="form-select" required></select>
+    </div>
+    <div class="col-md-4">
+      <label for="fixedAmount" data-lang="Amount">Amount</label>
+      <input id="fixedAmount" type="number" min="0.01" step="0.01" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="fixedDate" data-lang="Expense date">Expense date</label>
+      <input id="fixedDate" type="date" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="fixedBillingMonth" data-lang="Billing month">Billing month</label>
+      <input id="fixedBillingMonth" type="month" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="fixedPaymentSource" data-lang="Payment source">Payment source</label>
+      <select id="fixedPaymentSource" name="fixedPaymentSource" class="form-select" required>
+        <option value="mess_fund" data-lang="Mess Fund">Mess Fund</option>
+        <option value="member_personal_money" data-lang="Member Personal Money">Member Personal Money</option>
+      </select>
+    </div>
+    <div class="col-md-6" data-payer-for="fixed" hidden>
+      <label for="fixedPayingMember" data-lang="Actual paying member">Actual paying member</label>
+      <select id="fixedPayingMember" class="form-select"></select>
+    </div>
+    <div class="col-md-6">
+      <label for="fixedReceiptReference" data-lang="Optional receipt reference">Optional receipt reference</label>
+      <input id="fixedReceiptReference" class="form-control" maxlength="500">
+    </div>
+    <div class="col-md-6">
+      <label for="fixedAllocationMethod" data-lang="Allocation method">Allocation method</label>
+      <select id="fixedAllocationMethod" class="form-select" required>
+        <option value="equal" data-lang="Equal split">Equal split</option>
+        <option value="selected" data-lang="Selected members split">Selected members split</option>
+        <option value="custom" data-lang="Custom amount split">Custom amount split</option>
+      </select>
+    </div>
+    <div class="col-md-6">
+      <p class="mb-1" data-lang="Selected eligible members">Selected eligible members</p>
+      <small><span id="fixedSelectedMemberCount">0</span> <span data-lang="selected">selected</span></small>
+      <div id="fixedEligibleMembers" class="row mt-2"></div>
+    </div>
+    <div class="col-12">
+      <label for="fixedDescription" data-lang="Description">Description</label>
+      <textarea id="fixedDescription" class="form-control" maxlength="1000"></textarea>
+    </div>
+    <div class="col-12 d-flex gap-2">
+      <button id="fixedSubmitButton" type="submit" class="btn btn-success" data-lang="Save Fixed Expense">Save Fixed Expense</button>
+      <button id="cancelFixedEdit" type="button" class="btn btn-secondary" data-lang="Cancel">Cancel</button>
+    </div>
+  </form>
+
+  <h3 class="mt-4" data-lang="Fixed Expense History">Fixed Expense History</h3>
+  <div class="table-responsive">
+    <table class="table table-bordered">
+      <thead><tr>
+        <th data-lang="Date">Date</th><th data-lang="Billing month">Billing month</th>
+        <th data-lang="Title">Title</th><th data-lang="Category">Category</th>
+        <th data-lang="Amount">Amount</th><th data-lang="Payment source">Payment source</th>
+        <th data-lang="Member allocations">Member allocations</th><th data-lang="Status">Status</th>
+        <th data-lang="Actions">Actions</th>
+      </tr></thead>
+      <tbody id="fixedExpenseHistory"></tbody>
+    </table>
+  </div>
+</section>
+
+<div id="personalExpenseDisabledNotice" class="alert alert-secondary" hidden>
+  <span data-lang="Personal Expense is disabled. A Manager/Admin can enable it in Settings.">
+    Personal Expense is disabled. A Manager/Admin can enable it in Settings.
+  </span>
+  <a href="../settings/settings.html" data-lang="Open Settings">Open Settings</a>
+</div>
+<section id="personalExpensePanel" class="card shadow-sm p-4 mb-5" hidden>
+  <h2 data-lang="Personal Expense">Personal Expense</h2>
+  <p data-lang="Each personal expense belongs to exactly one member and is never shared.">
+    Each personal expense belongs to exactly one member and is never shared.
+  </p>
+  <form id="personalExpenseForm" class="row g-3">
+    <div class="col-md-4">
+      <label for="personalTitle" data-lang="Expense title">Expense title</label>
+      <input id="personalTitle" class="form-control" maxlength="120" required>
+    </div>
+    <div class="col-md-4">
+      <label for="personalCategory" data-lang="Category">Category</label>
+      <select id="personalCategory" class="form-select" required></select>
+    </div>
+    <div class="col-md-4">
+      <label for="personalAmount" data-lang="Amount">Amount</label>
+      <input id="personalAmount" type="number" min="0.01" step="0.01" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="personalDate" data-lang="Expense date">Expense date</label>
+      <input id="personalDate" type="date" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="personalBillingMonth" data-lang="Billing month">Billing month</label>
+      <input id="personalBillingMonth" type="month" class="form-control" required>
+    </div>
+    <div class="col-md-4">
+      <label for="personalMember" data-lang="Responsible member">Responsible member</label>
+      <select id="personalMember" class="form-select" required></select>
+    </div>
+    <div class="col-md-4">
+      <label for="personalPaymentSource" data-lang="Payment source">Payment source</label>
+      <select id="personalPaymentSource" name="personalPaymentSource" class="form-select" required>
+        <option value="mess_fund" data-lang="Mess Fund">Mess Fund</option>
+        <option value="member_personal_money" data-lang="Member Personal Money">Member Personal Money</option>
+      </select>
+    </div>
+    <div class="col-md-4" data-payer-for="personal" hidden>
+      <label for="personalPayingMember" data-lang="Actual paying member">Actual paying member</label>
+      <select id="personalPayingMember" class="form-select"></select>
+    </div>
+    <div class="col-md-4">
+      <label for="personalReceiptReference" data-lang="Optional receipt reference">Optional receipt reference</label>
+      <input id="personalReceiptReference" class="form-control" maxlength="500">
+    </div>
+    <div class="col-12">
+      <label for="personalDescription" data-lang="Description">Description</label>
+      <textarea id="personalDescription" class="form-control" maxlength="1000"></textarea>
+    </div>
+    <div class="col-12 d-flex gap-2">
+      <button id="personalSubmitButton" type="submit" class="btn btn-success" data-lang="Save Personal Expense">Save Personal Expense</button>
+      <button id="cancelPersonalEdit" type="button" class="btn btn-secondary" data-lang="Cancel">Cancel</button>
+    </div>
+  </form>
+  <h3 class="mt-4" data-lang="Personal Expense History">Personal Expense History</h3>
+  <div class="table-responsive">
+    <table class="table table-bordered">
+      <thead><tr>
+        <th data-lang="Date">Date</th><th data-lang="Billing month">Billing month</th>
+        <th data-lang="Member">Member</th><th data-lang="Title">Title</th>
+        <th data-lang="Category">Category</th><th data-lang="Amount">Amount</th>
+        <th data-lang="Payment source">Payment source</th><th data-lang="Status">Status</th>
+        <th data-lang="Actions">Actions</th>
+      </tr></thead>
+      <tbody id="personalExpenseHistory"></tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+
+</div>
+
+<!-- FOOTER -->
+
+<div class="footer-section">
+
+<div class="container">
+
+<div class="row g-4">
+
+<div class="col-lg-4">
+
+<div class="help-box">
+
+<h4>
+
+Help Desk
+
+</h4>
+
+<p>
+
+01799750350
+
+</p>
+
+<p>
+
+9AM - 11PM
+
+</p>
+
+</div>
+
+</div>
+
+<div class="col-lg-4">
+
+<h4>
+
+Developer
+
+</h4>
+
+<p>
+
+Md. Alamin Hossain
+
+</p>
+
+<p>
+
+alaminttg@gmail.com
+
+</p>
+
+</div>
+
+<div class="col-lg-4">
+
+<h4>
+
+Smart Mess BD
+
+</h4>
+
+<p>
+
+Professional Cloud Based ERP
+
+</p>
+
+</div>
+
+</div>
+
+</div>
+
+</div>
+<script type="module"
+src="../../assets/js/expenses.js"></script>
+<script type="module" src="../../assets/js/expense-management.js"></script>
+
+<script src="../../assets/js/toast.js"></script>
+
+<script src="../../assets/js/security.js"></script>
+
+<script src="../../assets/js/loader.js"></script>
+
+<script src="../../assets/js/language.js"></script>
+
+<script src="../../assets/js/sidebar.js"></script>
+<script src="../../assets/js/display-controls.js"></script>
+</body>
+
+</html>
