@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   node-quality:
-    name: Node helper tests and syntax
+    name: Node helper tests, syntax and Hosting build
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -26,10 +26,13 @@ jobs:
       - name: Run Node test suites
         run: node --test tests/*.test.mjs
 
-      - name: Check JavaScript module syntax
+      - name: Check JavaScript syntax
         shell: bash
         run: |
           set -euo pipefail
           while IFS= read -r -d '' file; do
-            node --check "$file"
-          done < <(find assets/js -type f -name '*.mjs' -print0)
+            node --input-type=module --check < "$file"
+          done < <(find assets/js -type f \( -name '*.js' -o -name '*.mjs' \) -print0)
+
+      - name: Build Firebase Hosting output
+        run: node tools/prepare-hosting.mjs
