@@ -102,11 +102,11 @@ try{
     "rooms", "notices", "reports"
   ];
 
-  // Download each supported collection (tenant-scoped)
+  // Download each supported collection from the selected tenant path only.
   for(const colName of supportedCollections){
     const snap =
       await getDocs(
-        collection(db, colName)
+        collection(db, "messes", messId, colName)
       );
 
     backupData.collections[colName] = [];
