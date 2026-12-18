@@ -11,6 +11,8 @@ serverTimestamp,
 currentMessId
 } from "../../firebase/tenant-data.js";
 
+import { getRestorePreflightIssues } from "./backup-restore-safety.mjs";
+
 /* ============================================================================
    BACKUP FORMAT SPECIFICATION
    ============================================================================
@@ -386,6 +388,14 @@ async function validateBackup(data, messId){
     validationReport.isValid = false;
     validationReport.issues.push("Invalid backup format: missing collections");
     return validationReport;
+  }
+
+  // Fail closed before any writes when the backup contains records whose
+  // Firestore rules require an atomic audit-linked restore workflow.
+  const restoreBlockers = getRestorePreflightIssues(data.collections);
+  if(restoreBlockers.length){
+    validationReport.isValid = false;
+    validationReport.issues.push(...restoreBlockers);
   }
 
   // Validate tenant ID in metadata matches current mess
