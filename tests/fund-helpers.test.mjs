@@ -350,6 +350,9 @@ test("Fund ledger requires every member-deposit transaction to match its tenant 
   };
   assert.equal(validateFundDepositLinks(summary, ledger, [linkedDeposit]).verified, true);
   assert.equal(validateFundDepositLinks(summary, ledger, []).reason, "deposit_link_mismatch");
+  assert.equal(validateFundDepositLinks(summary, [
+    { ...opening(10000), documentId:"forged-opening-id" }, memberDeposit
+  ], [linkedDeposit]).reason, "deposit_link_mismatch");
   assert.equal(validateFundDepositLinks(summary, ledger, [{
     ...linkedDeposit, amountCents:2499
   }]).reason, "deposit_link_mismatch");
