@@ -37,32 +37,38 @@ export async function queueMealEntry({ messId, uid, targetId, data }) {
   if (![messId, uid, targetId].every(value => typeof value === "string" && value.trim())) {
     throw new Error("Offline meal entry needs a verified Mess, user and record ID.");
   }
-  const operationId = `${messId}:${uid}:${targetId}`;
+  const operationId = \`\${messId}:\${uid}:\${targetId}\`;
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, "readwrite");
     const store = transaction.objectStore(STORE_NAME);
+    let outcome;
+    let failure;
     const get = store.get(operationId);
     get.onsuccess = () => {
       const existing = get.result;
       if (existing) {
         if (JSON.stringify(existing.data) !== JSON.stringify(data)) {
+          failure = new Error("এই দিনের একটি Meal Entry ইতিমধ্যে Sync-এর অপেক্ষায় আছে। আগে সেটি Sync করুন।");
           transaction.abort();
-          reject(new Error("এই দিনের একটি Meal Entry ইতিমধ্যে Sync-এর অপেক্ষায় আছে। আগে সেটি Sync করুন।"));
           return;
         }
-        resolve(existing);
+        outcome = existing;
         return;
       }
-      const record = {
+      outcome = {
         operationId, messId, uid, targetId, data,
         status: "pending", createdAt: new Date().toISOString(), lastError: ""
       };
-      store.add(record);
-      resolve(record);
+      store.add(outcome);
     };
-    get.onerror = () => reject(get.error || new Error("Offline Queue পড়া যায়নি।"));
-    transaction.onerror = () => reject(transaction.error || new Error("Offline Queue সংরক্ষণ ব্যর্থ।"));
+    get.onerror = () => {
+      failure = get.error || new Error("Offline Queue পড়া যায়নি।");
+      transaction.abort();
+    };
+    transaction.oncomplete = () => resolve(outcome);
+    transaction.onerror = () => reject(failure || transaction.error || new Error("Offline Queue সংরক্ষণ ব্যর্থ।"));
+    transaction.onabort = () => reject(failure || transaction.error || new Error("Offline Queue transaction বাতিল হয়েছে।"));
   });
 }
 
