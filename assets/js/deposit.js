@@ -22,7 +22,7 @@ import {
   validateFundDepositMember
 } from "./fund-helpers.mjs";
 import { normalizeExpenseDate } from "./expense-helpers.mjs";
-import { publishMessNotification } from "./notifications.js";
+import { publishMessNotification, makeNotificationSourceId } from "./notifications.js";
 
 // ==========================
 // USER ROLE
@@ -453,7 +453,7 @@ if(depositForm){
           priority: "normal",
           title: "মেস ফান্ডে জমা নিশ্চিত হয়েছে",
           message: `${member.name} এর নামে ${(amountCents / 100).toFixed(2)} টাকা জমা রেকর্ড হয়েছে।`,
-          sourceId: `d_${transactionId}`
+          sourceId: makeNotificationSourceId("deposit", transactionId)
         }).catch(error => console.error("Deposit notification failed after committed transaction:", error));
       }
       depositForm.reset();
