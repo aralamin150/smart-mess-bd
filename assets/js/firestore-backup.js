@@ -8,10 +8,11 @@ getDocs,
 doc,
 runTransaction,
 serverTimestamp,
+setDoc,
 currentMessId
 } from "../../firebase/tenant-data.js";
 
-import { getRestorePreflightIssues } from "./backup-restore-safety.mjs";
+import { getRestorePreflightIssues, getRestoreIdentityIssues } from "./backup-restore-safety.mjs";
 
 /* ============================================================================
    BACKUP FORMAT SPECIFICATION
@@ -259,9 +260,9 @@ function expenseAuditSnapshot(record){
 }
 
 // Check if a record ID already exists in the target collection
-async function recordExists(collectionName, recordId, messId){
+async function recordExists(collectionName, recordId){
   try{
-    const ref = doc(db, "messes", messId, collectionName, recordId);
+    const ref = doc(db, collectionName, recordId);
     const snap = await getDoc(ref);
     return snap.exists();
   }catch{
@@ -398,23 +399,11 @@ async function validateBackup(data, messId){
     validationReport.issues.push(...restoreBlockers);
   }
 
-  // Validate tenant ID in metadata matches current mess
-  if(data.metadata && data.metadata.tenantId && data.metadata.tenantId !== messId){
+  // Identity is mandatory: never import a backup with missing or foreign tenant metadata.
+  const identityIssues = getRestoreIdentityIssues(data.metadata, messId);
+  if(identityIssues.length){
     validationReport.isValid = false;
-    validationReport.issues.push(
-      `Tenant mismatch: backup tenant "${data.metadata.tenantId}" does not match current mess "${messId}"
-`
-    );
-  }
-
-  // Validate schema version
-  if(data.metadata && data.metadata.schemaVersion){
-    const supportedVersions = ["2.7.1-P09"];
-    if(!supportedVersions.includes(data.metadata.schemaVersion)){
-      validationReport.issues.push(
-        `Backup schema version "${data.metadata.schemaVersion}" may not be fully compatible. Supported: ${supportedVersions.join(", ")}`
-      );
-    }
+    validationReport.issues.push(...identityIssues);
   }
 
   // Validate and count each collection
@@ -530,6 +519,20 @@ async function safeRestoreBackup(){
 
       if(!messId){
         throw new Error("No mess is selected for this account.");
+      }
+      if(!auth.currentUser || auth.currentUser.emailVerified !== true){
+        throw new Error("A verified Manager/Admin account is required to restore a backup.");
+      }
+      const profileSnapshot = await getDoc(doc(db, "users", auth.currentUser.uid));
+      const actorProfile = profileSnapshot.exists() ? profileSnapshot.data() : null;
+      const allowedStatus = actorProfile?.status === undefined || ["active", "Active"].includes(actorProfile.status);
+      const allowedSubscription = actorProfile?.subscriptionStatus === undefined || ["active", "trial", "paid"].includes(actorProfile.subscriptionStatus);
+      const expiry = actorProfile?.subscriptionExpiresAt;
+      const expiryMs = expiry && typeof expiry.toDate === "function" ? expiry.toDate().getTime() : null;
+      const validExpiry = expiry === undefined || (expiryMs !== null && expiryMs >= Date.now());
+      if(!actorProfile || actorProfile.messId !== messId || !["admin", "manager"].includes(actorProfile.role)
+        || !allowedStatus || !allowedSubscription || !validExpiry){
+        throw new Error("Only an active, eligible Manager/Admin in the selected mess can restore backups.");
       }
 
       // Step 1: Validate backup
