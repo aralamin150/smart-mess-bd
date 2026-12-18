@@ -299,6 +299,10 @@ async function syncPendingBazaarBills() {
 }
 
 window.addEventListener("online", syncPendingBazaarBills);
+window.addEventListener("pageshow", () => { if (navigator.onLine) void syncPendingBazaarBills(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && navigator.onLine) void syncPendingBazaarBills();
+});
 document.getElementById("retryPendingBazaar")?.addEventListener("click", syncPendingBazaarBills);
 
 /* ===========================================
