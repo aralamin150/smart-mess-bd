@@ -18,7 +18,7 @@ const scripts = [
   "language.js", "legacy-account-link.js", "loader.js", "login.js", "manager-registration.js",
   "meal-helpers.mjs", "meal-report.js", "meals.js", "member-dashboard-helpers.mjs",
   "member-dashboard.js", "member-invitation-helpers.mjs", "member-invite.js", "member-report.js",
-  "members.js", "menu.js", "notifications.js", "pwa-register.js", "mess-register.js", "monthly-close-helpers.mjs",
+  "members.js", "menu.js", "notifications.js", "offline-queue.js", "pwa-register.js", "mess-register.js", "monthly-close-helpers.mjs",
   "monthly-close-store.mjs", "monthly-close.js", "password-reset-helpers.mjs",
   "personal-expense-settings.js", "profit-loss.js", "receipt.js", "report-branding.js",
   "report-dashboard.js", "report-export.js", "report-helpers.mjs", "reports.js", "room-report.js",
