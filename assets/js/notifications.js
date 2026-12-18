@@ -27,11 +27,16 @@ export function makeNotificationSourceId(prefix, value) {
   if (typeof prefix !== "string" || !/^[A-Za-z0-9_-]{1,20}$/.test(prefix)) {
     throw new Error("Invalid notification source prefix.");
   }
-  let hash = 2166136261;
+  let hashA = 2166136261;
+  let hashB = 0x9e3779b9;
   for (const character of String(value ?? "")) {
-    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
+    const code = character.charCodeAt(0);
+    hashA = Math.imul(hashA ^ code, 16777619);
+    hashB = Math.imul(hashB ^ code, 2246822519);
   }
-  return prefix + "_" + (hash >>> 0).toString(16).padStart(8, "0");
+  return prefix + "_" +
+    (hashA >>> 0).toString(16).padStart(8, "0") +
+    (hashB >>> 0).toString(16).padStart(8, "0");
 }
 
 const labels = {
