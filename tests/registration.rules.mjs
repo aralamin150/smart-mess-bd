@@ -12,7 +12,7 @@ import {
 import { buildLegacyAccountIndex } from "../tools/prepare-legacy-account-links.mjs";
 import { planManagerRegistrationRecords } from "../assets/js/auth-flow-helpers.mjs";
 
-const projectId = "demo-smart-mess-p14";
+const projectId = "demo-smart-mess";
 const apps = [];
 let env;
 let registerMessManager;
