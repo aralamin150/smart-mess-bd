@@ -19,6 +19,7 @@ import {
   makeFundTransactionId,
   normalizeFundReference,
   parseFundAmountToCents,
+  reverseLegacyDepositAdvance,
   validateFundDepositMember
 } from "./fund-helpers.mjs";
 import { normalizeExpenseDate } from "./expense-helpers.mjs";
@@ -311,7 +312,7 @@ if(depositForm){
             String(oldBalanceSnapshot.data().advance || 0),
             { allowZero:true }
           );
-          const nextOldBalance = Math.max(0, oldBalanceCents - oldCents);
+          const nextOldBalance = reverseLegacyDepositAdvance(oldBalanceCents, oldCents);
           const nextNewBalance = oldMember.id === newMember.id
             ? nextOldBalance + amountCents
             : parseFundAmountToCents(
@@ -809,7 +810,7 @@ async function deletePayment(id){
         { allowZero:true }
       );
       transaction.update(memberRef, {
-        advance:Math.max(0, balanceCents - amountCents) / 100
+        advance:reverseLegacyDepositAdvance(balanceCents, amountCents) / 100
       });
       transaction.delete(depositRef);
     });
