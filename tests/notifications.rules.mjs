@@ -44,15 +44,16 @@ function payload(recipientUid, actorUid = "manager") {
   return {
     recipientUid, actorUid, type: "bazar_duty", priority: "high",
     title: "Tomorrow's bazar duty", message: "You are assigned for tomorrow.",
-    sourceId: null, readAt: null, readBy: null, createdAt: serverTimestamp()
+    sourceId: "duty-1", readAt: null, readBy: null, createdAt: serverTimestamp()
   };
 }
 
 test("notifications enforce same-Mess recipient, manager creation, recipient-only read and immutability", async () => {
   const s = await setup();
-  const path = `messes/${s.messId}/notifications/duty-1`;
+  const path = `messes/${s.messId}/notifications/bazar_duty_member_duty-1`;
   const managerRef = doc(s.manager, path);
   await assertSucceeds(setDoc(managerRef, payload("member")));
+  await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/not-deterministic`), payload("member")));
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/disabled`), payload("disabled")));
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/notifications/outsider`), payload("outsider")));
   await assertFails(setDoc(doc(s.member, `messes/${s.messId}/notifications/member-create`), payload("member", "member")));
