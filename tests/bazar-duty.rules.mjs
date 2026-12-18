@@ -24,7 +24,8 @@ async function setup() {
     await Promise.all([
       setDoc(doc(db, "users/manager"), { messId, role: "manager", status: "active" }),
       setDoc(doc(db, "users/member"), { messId, role: "viewer", status: "active" }),
-      setDoc(doc(db, "users/outsider"), { messId: `${messId}-other`, role: "manager", status: "active" })
+      setDoc(doc(db, "users/outsider"), { messId: `${messId}-other`, role: "manager", status: "active" }),
+      setDoc(doc(db, `messes/${messId}/members/member-1`), { messId, name: "Test Member", status: "active" })
     ]);
   });
   const dbFor = uid => env.authenticatedContext(uid, {
@@ -53,5 +54,32 @@ test("weekly bazar duty is tenant-readable and manager-writable only", async () 
   delete incomplete.Saturday;
   await assertFails(setDoc(ref, {
     assignments: incomplete, revision: 2, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+});
+
+test("weekly duty assignments must reference an active member in the same Mess with the matching name", async () => {
+  const s = await setup();
+  const ref = doc(s.manager, `messes/${s.messId}/bazarDutySchedules/weekly`);
+  await assertSucceeds(setDoc(ref, {
+    assignments: assignments(), revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+
+  const unknownMember = assignments();
+  unknownMember.Monday = { memberId: "not-in-this-mess", memberName: "Test Member" };
+  await assertFails(setDoc(ref, {
+    assignments: unknownMember, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+
+  const mismatchedName = assignments();
+  mismatchedName.Tuesday = { memberId: "member-1", memberName: "Different Name" };
+  await assertFails(setDoc(ref, {
+    assignments: mismatchedName, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+
+  await env.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), `messes/${s.messId}/members/member-1`), { status: "disabled" });
+  });
+  await assertFails(setDoc(ref, {
+    assignments: assignments(), revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 });
