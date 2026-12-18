@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "test:rules:core": "node --test tests/fixed-expense.rules.mjs tests/registration.rules.mjs tests/subscription.rules.mjs"
+    "test:rules:core": "node --test tests/fixed-expense.rules.mjs tests/registration.rules.mjs tests/subscription.rules.mjs",
+    "test:rules:monthly-close": "node --test tests/monthly-close.rules.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "3.0.3",
