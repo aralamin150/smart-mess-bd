@@ -23,6 +23,16 @@
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Audit events</small><div id="metricAudit" class="metric-value">—</div><small>Membership / admin history</small></div></div>
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Data sources</small><div id="metricSources" class="metric-value">—</div><small>Available collections</small></div></div>
       </div>
+      <section class="admin-panel mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><div><h2 class="h5 mb-1">Financial overview</h2><p class="small text-muted mb-0">Amounts are shown only when the relevant source data can be validated.</p></div><a class="btn btn-sm btn-outline-primary" href="pages/reports/profit-loss.html">Open financial reports</a></div>
+        <div class="row g-3">
+          <div class="col-6 col-xl-3"><div class="metric-card"><small>Verified Fund balance</small><div id="financialFundBalance" class="metric-value">—</div><small id="financialFundStatus">Checking ledger</small></div></div>
+          <div class="col-6 col-xl-3"><div class="metric-card"><small>Fund inflows</small><div id="financialFundInflow" class="metric-value">—</div><small>Verified ledger only</small></div></div>
+          <div class="col-6 col-xl-3"><div class="metric-card"><small>Fund outflows</small><div id="financialFundOutflow" class="metric-value">—</div><small>Verified ledger only</small></div></div>
+          <div class="col-6 col-xl-3"><div class="metric-card"><small>Current month expenses</small><div id="financialMonthExpenses" class="metric-value">—</div><small>Non-void expense records</small></div></div>
+        </div>
+        <div id="financialIntegrityAlert" class="small mt-3" role="status">Financial integrity check pending…</div>
+      </section>
       <div class="row g-3 mb-4">
         <div class="col-lg-7"><section class="admin-panel"><div class="d-flex justify-content-between align-items-center mb-3"><h2 class="h5 mb-0">Admin attention</h2><span class="small text-muted">Live tenant checks</span></div><div id="adminAlerts" aria-live="polite"><p class="text-muted mb-0">Checking tenant status…</p></div></section></div>
         <div class="col-lg-5"><section class="admin-panel"><h2 class="h5 mb-3">Control center</h2><div class="row g-2">
