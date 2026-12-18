@@ -329,7 +329,7 @@ if(depositForm){
           }
           transaction.update(newMemberRef, { advance:nextNewBalance / 100 });
           transaction.update(depositRef, { ...newDeposit, lastAuditId:auditId });
-          transaction.create(auditRef, {
+          transaction.set(auditRef, {
             recordType:"fund",
             messId,
             actorUid:user.uid,
@@ -841,7 +841,7 @@ async function deletePayment(id){
         advance:reverseLegacyDepositAdvance(balanceCents, amountCents) / 100
       });
       transaction.delete(depositRef);
-      transaction.create(auditRef, {
+      transaction.set(auditRef, {
         recordType:"fund",
         messId,
         actorUid:user.uid,
