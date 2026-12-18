@@ -2189,7 +2189,7 @@ service cloud.firestore {
           && data.notifyMonthlyClose is bool
           && data.notifySystem is bool
           && data.updatedBy == request.auth.uid
-          && data.updatedAt == request.time;;
+          && data.updatedAt == request.time;
       }
 
       match /settings/mess_settings {
