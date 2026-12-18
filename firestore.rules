@@ -2150,7 +2150,42 @@ service cloud.firestore {
       allow update, delete: if isAdminOf(messId);
 
       match /settings/mess_settings {
-        allow create: if isNewManagerSignup(messId);
+        // Tenant settings are readable within the Mess. Only active managers
+        // can change the approved configuration fields.
+        allow read: if belongsToMess(messId);
+        allow create, update: if canManageMess(messId)
+          && request.resource.data.keys().hasOnly([
+            'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
+            'currency', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
+            'fundLowAlertEnabled', 'fundLowBalanceLimit', 'updatedBy', 'updatedAt'
+          ])
+          && request.resource.data.messName is string
+          && request.resource.data.messName.size() >= 2
+          && request.resource.data.messName.size() <= 120
+          && request.resource.data.adminName is string
+          && request.resource.data.adminName.size() <= 120
+          && request.resource.data.contactNumber is string
+          && request.resource.data.contactNumber.size() <= 30
+          && request.resource.data.email is string
+          && request.resource.data.email.size() <= 254
+          && request.resource.data.address is string
+          && request.resource.data.address.size() <= 300
+          && request.resource.data.logo is string
+          && request.resource.data.logo.size() <= 1000
+          && request.resource.data.currency == '৳'
+          && request.resource.data.buaSalary is number
+          && request.resource.data.buaSalary >= 0
+          && request.resource.data.buaSalary <= 100000000
+          && request.resource.data.bazaarAlertEnabled is bool
+          && request.resource.data.bazaarMonthlyLimit is number
+          && request.resource.data.bazaarMonthlyLimit > 0
+          && request.resource.data.bazaarMonthlyLimit <= 100000000
+          && request.resource.data.fundLowAlertEnabled is bool
+          && request.resource.data.fundLowBalanceLimit is number
+          && request.resource.data.fundLowBalanceLimit >= 0
+          && request.resource.data.fundLowBalanceLimit <= 100000000
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
       }
 
       function validAssignedBazarMember(messId, memberId, memberName) {
