@@ -139,6 +139,10 @@ const cancelMealEdit = document.getElementById('cancelMealEdit');
 const mealFeedback = document.getElementById('mealFeedback');
 const mealActionHeading = document.getElementById('mealActionHeading');
 const todayTotalMeals = document.getElementById('todayTotalMeals');
+const pendingMealPanel = document.getElementById('pendingMealPanel');
+const pendingMealCount = document.getElementById('pendingMealCount');
+const pendingMealList = document.getElementById('pendingMealList');
+const retryPendingMeals = document.getElementById('retryPendingMeals');
 
 function applyMealPermissions(){
   if(!mealForm || !mealActionHeading){
@@ -510,6 +514,7 @@ if(mealForm){
         });
         showMealFeedback("Meal Entry এই ডিভাইসে রাখা হয়েছে। ইন্টারনেট ফিরলে Sync হবে।", "warning");
         resetMealForm();
+        await refreshPendingMealPanel();
         return;
       }
       const currentMealsSnapshot = await getDocsFromServer(collection(db, 'meals'));
@@ -916,6 +921,45 @@ if(summaryMonth){
 }
 
 
+async function refreshPendingMealPanel() {
+  if (!pendingMealPanel || !pendingMealList) return;
+  const user = auth.currentUser;
+  const messId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
+  if (!user?.uid || !messId) return;
+  try {
+    const pending = await listPendingMealEntries(messId, user.uid);
+    pendingMealPanel.hidden = pending.length === 0;
+    if (pendingMealCount) pendingMealCount.textContent = String(pending.length);
+    pendingMealList.replaceChildren();
+    for (const entry of pending) {
+      const row = document.createElement("div");
+      row.className = "d-flex justify-content-between align-items-start gap-2 border-top py-2";
+      const details = document.createElement("div");
+      const heading = document.createElement("strong");
+      heading.textContent = (entry.data.member || "Member") + " • " + (entry.data.date || "Date unavailable");
+      const state = document.createElement("p");
+      state.className = "small mb-0";
+      state.textContent = entry.status === "conflict"
+        ? "যাচাই প্রয়োজন: " + (entry.lastError || "Conflict")
+        : "Sync-এর অপেক্ষায়";
+      details.append(heading, state);
+      const discard = document.createElement("button");
+      discard.type = "button";
+      discard.className = "btn btn-sm btn-outline-danger";
+      discard.textContent = "Discard";
+      discard.addEventListener("click", async () => {
+        if (!confirm("এই Pending Meal Entry বাতিল করবেন?")) return;
+        await removePendingMealEntry(entry.operationId);
+        await refreshPendingMealPanel();
+      });
+      row.append(details, discard);
+      pendingMealList.append(row);
+    }
+  } catch (error) {
+    console.error("Pending Meal Queue display failed:", error);
+  }
+}
+
 let syncingPendingMeals = false;
 
 function sameQueuedMeal(existing, queued) {
@@ -979,6 +1023,7 @@ async function syncPendingMealEntries() {
     } else if (changed) {
       showMealFeedback("সব Offline Meal Entry সফলভাবে Sync হয়েছে।", "success");
     }
+    await refreshPendingMealPanel();
     if (changed) await loadMeals();
   } catch (error) {
     console.error("Pending Meal Sync failed:", error);
@@ -988,6 +1033,7 @@ async function syncPendingMealEntries() {
 }
 
 window.addEventListener("online", syncPendingMealEntries);
+if (retryPendingMeals) retryPendingMeals.addEventListener("click", syncPendingMealEntries);
 
 async function initializeMeals(){
   try{
@@ -1012,6 +1058,7 @@ async function initializeMeals(){
     await loadMeals();
     if(canManageMeals){
       await loadMembers();
+      await refreshPendingMealPanel();
       await syncPendingMealEntries();
     }
   }catch(error){
