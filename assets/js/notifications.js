@@ -17,6 +17,7 @@ import {
 
 const list = document.getElementById("notificationList");
 const count = document.getElementById("notificationCount");
+const bellCount = document.getElementById("notificationBellCount");
 const refreshButton = document.getElementById("refreshNotifications");
 const markAllButton = document.getElementById("markAllNotificationsRead");
 let latestNotifications = [];
@@ -47,6 +48,7 @@ function render(items) {
   list.replaceChildren();
   const unread = items.filter(item => !item.readAt).length;
   if (count) count.textContent = String(unread);
+  if (bellCount) bellCount.textContent = String(unread);
   if (!items.length) {
     list.append(element("p", "notification-empty", "কোনো নোটিফিকেশন নেই।"));
     return;
