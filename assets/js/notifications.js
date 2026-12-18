@@ -115,7 +115,7 @@ export async function loadNotifications() {
       limit(30)
     ));
     if (auth.currentUser?.uid !== uid) return;
-    const items = snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }))
+    const items = snapshot.docs.map(entry => ({ ...entry.data(), id: entry.id }))
       .filter(item => item.recipientUid === uid);
     render(items);
   } catch (error) {
