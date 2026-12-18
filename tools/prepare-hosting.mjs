@@ -11,7 +11,7 @@ if (hosting?.public !== publicDirectory) {
 }
 
 const scripts = [
-  "activity.js", "bazar-duty.js", "admin-activity.js", "admin-dashboard.js", "admin-users.js", "auth-flow-helpers.mjs", "bills.js", "dashboard.js", "deposit.js",
+  "activity.js", "backup-restore-safety.mjs", "bazar-duty.js", "admin-activity.js", "admin-dashboard.js", "admin-users.js", "auth-flow-helpers.mjs", "bills.js", "dashboard.js", "deposit.js",
   "display-controls.js", "due-report.js", "expense-helpers.mjs", "expense-management.js",
   "expense-report.js", "expenses.js", "firestore-backup.js", "fixed-expense-report.js",
   "forgot-password.js", "fund-helpers.mjs", "fund-management.js", "history.js", "invoice.js",
