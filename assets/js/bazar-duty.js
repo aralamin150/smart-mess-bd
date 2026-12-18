@@ -1,6 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import {
-  collection, doc, getDoc, getDocs, serverTimestamp, setDoc, currentMessId
+  collection, doc, getDoc, getDocs, serverTimestamp, setDoc
 } from "../../firebase/tenant-data.js";
 import { canManageExpenses } from "./expense-helpers.mjs";
 
@@ -49,7 +49,7 @@ function renderDashboard() {
   }
 }
 function renderForm() {
-  if (!form) return;
+  if (!form || !manager) return;
   form.replaceChildren();
   for (const [day, bn] of days) {
     const wrap = document.createElement("div");
@@ -84,18 +84,23 @@ async function initialize() {
     const user = auth.currentUser;
     if (!user?.emailVerified) throw new Error("লগইন যাচাই করা যায়নি।");
     const profile = (await getDoc(doc(db, "users", user.uid))).data();
-    if (!profile || profile.messId !== currentMessId()) throw new Error("Mess profile যাচাই করা যায়নি।");
-    manager = canManageExpenses(profile, currentMessId());
-    const [memberSnapshot, scheduleSnapshot] = await Promise.all([
-      getDocs(collection(db, "members")),
-      getDoc(doc(db, "bazarDutySchedules", "weekly"))
-    ]);
-    members = memberSnapshot.docs.map(d => ({id:d.id, name:d.data().name}))
+    if (!profile || typeof profile.messId !== "string" || !profile.messId.trim()) {
+      throw new Error("Mess profile যাচাই করা যায়নি।");
+    }
+    sessionStorage.setItem("messId", profile.messId);
+    localStorage.setItem("messId", profile.messId);
+    manager = canManageExpenses(profile, profile.messId);
+    const scheduleSnapshot = await getDoc(doc(db, "bazarDutySchedules", "weekly"));
+    if (manager) {
+      const memberSnapshot = await getDocs(collection(db, "members"));
+      members = memberSnapshot.docs.map(d => ({id:d.id, name:d.data().name}))
       .filter(m => typeof m.name === "string" && m.name.trim())
       .map(m => ({...m, name:m.name.trim()}))
       .sort((a,b)=>a.name.localeCompare(b.name));
+    }
     if (scheduleSnapshot.exists()) assignments = scheduleSnapshot.data().assignments || {};
     renderDashboard();
+    if (form) form.hidden = !manager;
     renderForm();
     if (!manager && root) showStatus("শুধু Manager/Admin বাজার দায়িত্ব পরিবর্তন করতে পারবেন।", "secondary");
   } catch (error) {
