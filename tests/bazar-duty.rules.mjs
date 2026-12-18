@@ -51,7 +51,7 @@ test("weekly bazar duty is tenant-readable and manager-writable only", async () 
   await assertFails(updateDoc(ref, { updatedBy: "member", updatedAt: serverTimestamp() }));
   const incomplete = assignments();
   delete incomplete.Saturday;
-  await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/bazarDutySchedules/incomplete`), {
-    assignments: incomplete, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  await assertFails(setDoc(ref, {
+    assignments: incomplete, revision: 2, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 });
