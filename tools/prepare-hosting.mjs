@@ -67,10 +67,10 @@ for (const filename of publicFiles.filter((name) => name.endsWith(".html"))) {
   const output = join(destination, filename);
   let html = readFileSync(output, "utf8");
   if (!html.includes('rel="manifest"')) {
-    html = html.replace("</head>", '  <link rel="manifest" href="/manifest.webmanifest">\\n  <meta name="theme-color" content="#008f4c">\\n</head>');
+    html = html.replace("</head>", '  <link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#008f4c">\n</head>');
   }
   if (!html.includes("/assets/js/pwa-register.js")) {
-    html = html.replace("</body>", '  <script src="/assets/js/pwa-register.js"></script>\\n</body>');
+    html = html.replace("</body>", '  <script src="/assets/js/pwa-register.js"></script>\n</body>');
   }
   writeFileSync(output, html);
 }
