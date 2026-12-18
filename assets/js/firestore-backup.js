@@ -139,34 +139,10 @@ try{
     });
   }
 
-  // Download settings (global, not tenant-scoped)
-  const settingsSnap =
-    await getDocs(
-      collection(db, "settings")
-    );
-
-  backupData.collections.settings = [];
-  settingsSnap.forEach((d)=>{
-    backupData.collections.settings.push({
-      id:d.id,
-      ...d.data()
-    });
-  });
-
-  // Download users (tenant-scoped)
-  const usersSnap =
-    await getDocs(
-      collection(db, "users")
-    );
-
-  backupData.collections.users = [];
-  usersSnap.forEach((d)=>{
-    backupData.collections.users.push({
-      id:d.id,
-      ...d.data()
-    });
-  });
-
+  // Settings were already exported by the supported collection allowlist above.
+  // User profiles are intentionally excluded: they contain account/role data and
+  // are not part of the tenant restore schema.
+  
   /* DOWNLOAD JSON */
 
   const blob =
