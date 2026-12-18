@@ -28,6 +28,7 @@ import {
   normalizeExpenseDate,
   parseAmountToCents
 } from "./expense-helpers.mjs";
+import { publishMessNotification } from "./notifications.js";
 
 
 /* ===========================================
@@ -120,6 +121,7 @@ document.getElementById(
 =========================================== */
 
 let bazaarItems = [];
+let marketMembers = [];
 
 let editBillId = null;
 let editedBill = null;
@@ -179,31 +181,16 @@ return;
 
 expenseBy.replaceChildren(new Option("Select Member", ""));
 
-const snapshot =
-
-await getDocs(
-
-collection(
-db,
-"members"
-)
-
-);
-
-snapshot.forEach(
-
-(memberDoc)=>{
-
-const member =
-memberDoc.data();
-
-if(typeof member.name === "string" && member.name.trim()){
-  expenseBy.add(new Option(member.name, member.name));
-}
-
-}
-
-);
+const snapshot = await getDocs(collection(db, "members"));
+marketMembers = snapshot.docs.map(memberDoc => ({
+  id: memberDoc.id,
+  ...memberDoc.data()
+}));
+marketMembers.forEach(member => {
+  if(typeof member.name === "string" && member.name.trim()){
+    expenseBy.add(new Option(member.name, member.name));
+  }
+});
 
 }
 
@@ -467,6 +454,7 @@ saveBillBtn.addEventListener("click", async()=>{
       note:"Multi Item Bazaar"
     };
 
+    let createdVoucherId = null;
     if(editBillId){
       const ref = doc(db, "expenses", editBillId);
       const original = editedBill;
@@ -508,12 +496,26 @@ saveBillBtn.addEventListener("click", async()=>{
           const ref = doc(db, "expenses", voucherNo);
           if(!(await transaction.get(ref)).exists()){
             transaction.set(ref, { ...bill, voucherNo, createdAt:new Date().toISOString() });
+            createdVoucherId = voucherNo;
             return;
           }
         }
         throw new Error("Could not reserve a Bazaar voucher. Refresh and try again.");
       });
       alert("Bazaar Bill Saved");
+    }
+    if(createdVoucherId){
+      const shopper = marketMembers.find(member => member.name === expenseBy.value);
+      if(shopper?.authUid){
+        await publishMessNotification({
+          recipientUid: shopper.authUid,
+          type: "bazar_expense",
+          priority: "normal",
+          title: "বাজারের বিল সংরক্ষিত হয়েছে",
+          message: `${createdVoucherId} নম্বর বাজারের বিল সংরক্ষণ করা হয়েছে।`,
+          sourceId: `bill_${createdVoucherId}`
+        }).catch(error => console.error("Bazaar bill notification failed after save:", error));
+      }
     }
     resetBazaarForm();
     await loadExpenses();
