@@ -47,3 +47,19 @@ export function getRestorePreflightIssues(collections = {}) {
 
   return issues;
 }
+
+
+/** Require explicit tenant and known schema before recovery can start. */
+export function getRestoreIdentityIssues(metadata, messId, supportedSchemaVersion = "2.7.1-P09") {
+  const issues = [];
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return ["Backup metadata is missing or invalid; restore stopped before writing."];
+  }
+  if (typeof messId !== "string" || !messId.trim() || metadata.tenantId !== messId) {
+    issues.push("Backup tenant does not exactly match the selected mess; restore stopped before writing.");
+  }
+  if (metadata.schemaVersion !== supportedSchemaVersion) {
+    issues.push("Unsupported backup schema version; expected " + supportedSchemaVersion + "; restore stopped before writing.");
+  }
+  return issues;
+}
