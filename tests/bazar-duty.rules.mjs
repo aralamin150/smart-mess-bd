@@ -66,20 +66,20 @@ test("weekly duty assignments must reference an active member in the same Mess w
 
   const unknownMember = assignments();
   unknownMember.Monday = { memberId: "not-in-this-mess", memberName: "Test Member" };
-  await assertFails(setDoc(ref, {
-    assignments: unknownMember, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  await assertFails(updateDoc(ref, {
+    assignments: unknownMember, revision: 2, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 
   const mismatchedName = assignments();
   mismatchedName.Tuesday = { memberId: "member-1", memberName: "Different Name" };
-  await assertFails(setDoc(ref, {
-    assignments: mismatchedName, revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  await assertFails(updateDoc(ref, {
+    assignments: mismatchedName, revision: 2, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 
   await env.withSecurityRulesDisabled(async context => {
     await updateDoc(doc(context.firestore(), `messes/${s.messId}/members/member-1`), { status: "disabled" });
   });
-  await assertFails(setDoc(ref, {
-    assignments: assignments(), revision: 1, updatedBy: "manager", updatedAt: serverTimestamp()
+  await assertFails(updateDoc(ref, {
+    assignments: assignments(), revision: 2, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
 });
