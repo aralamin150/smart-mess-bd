@@ -23,6 +23,7 @@ import {
   summarizeFundLedger
 } from "./fund-helpers.mjs";
 import { runTenantTransaction } from "./tenant-transaction.mjs";
+import { publishMessNotification } from "./notifications.js";
 
 const panel = document.getElementById("fundManagementPanel");
 const statusBox = document.getElementById("fundStatus");
@@ -424,6 +425,22 @@ async function loadFund(){
       }else if(summary.balanceCents <= thresholdCents){
         fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents)} is at or below the ${formatFundMoney(thresholdCents)} threshold.`;
         fundAlert.hidden = false;
+        const latest = transactions.slice().sort((left, right)=>
+          String(right.date).localeCompare(String(left.date)) ||
+          String(right.transactionId).localeCompare(String(left.transactionId))
+        )[0];
+        if (latest && auth.currentUser?.uid) {
+          const eventKey = "low_" + String(latest.transactionId).replace(/[^A-Za-z0-9_-]/g, "_");
+          void publishMessNotification({
+            recipientUid: auth.currentUser.uid,
+            type: "fund_low",
+            priority: summary.balanceCents < 0 ? "critical" : "high",
+            title: summary.balanceCents < 0 ? "মেস ফান্ড ঋণাত্মক" : "মেস ফান্ড কমে গেছে",
+            message: "যাচাইকৃত Fund Balance " + formatFundMoney(summary.balanceCents) +
+              "; নির্ধারিত সীমা " + formatFundMoney(thresholdCents) + "।",
+            sourceId: eventKey
+          }).catch(error => console.error("Low Fund notification failed:", error));
+        }
       }else{
         fundAlert.hidden = true;
         fundAlert.textContent = "";
