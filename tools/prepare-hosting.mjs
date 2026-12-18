@@ -11,7 +11,7 @@ if (hosting?.public !== publicDirectory) {
 }
 
 const scripts = [
-  "activity.js", "admin-dashboard.js", "auth-flow-helpers.mjs", "bills.js", "dashboard.js", "deposit.js",
+  "activity.js", "admin-activity.js", "admin-dashboard.js", "auth-flow-helpers.mjs", "bills.js", "dashboard.js", "deposit.js",
   "display-controls.js", "due-report.js", "expense-helpers.mjs", "expense-management.js",
   "expense-report.js", "expenses.js", "firestore-backup.js", "fixed-expense-report.js",
   "forgot-password.js", "fund-helpers.mjs", "fund-management.js", "history.js", "invoice.js",
@@ -27,7 +27,7 @@ const scripts = [
 
 const publicFiles = [
   "index.html", "login.html", "forgot-password.html", "mess-register.html",
-  "member-invite.html", "dashboard.html", "admin-dashboard.html", "subscription.html", "developer.html",
+  "member-invite.html", "dashboard.html", "admin-dashboard.html", "admin-activity.html", "subscription.html", "developer.html",
   "pages/deposits/deposit.html", "pages/expenses/expenses.html", "pages/meals/meals.html",
   "pages/members/dashboard.html", "pages/members/members.html", "pages/menu/menu.html",
   "pages/reports/Bills.html", "pages/reports/due-report.html", "pages/reports/expense-report.html",
