@@ -543,10 +543,9 @@ snapshot.forEach(
 
 payments.push({
 
-id:
-item.id,
+...item.data(),
 
-...item.data()
+id:item.id
 
 });
 
