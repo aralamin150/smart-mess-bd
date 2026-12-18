@@ -377,6 +377,9 @@ export function validateFundDepositLinks(ledgerSummary, transactions, deposits){
   if(!Array.isArray(transactions) || !Array.isArray(deposits)){
     throw new Error("Fund deposit reconciliation requires transaction and deposit lists.");
   }
+  if(transactions.some((item)=>item?.documentId && item.documentId !== item.transactionId)){
+    return { ...ledgerSummary, verified:false, reason:"deposit_link_mismatch", balanceCents:null };
+  }
   const memberTransactions = new Map(
     transactions.filter((item)=>item?.type === "member_deposit")
       .map((item)=>[item.transactionId, item])
