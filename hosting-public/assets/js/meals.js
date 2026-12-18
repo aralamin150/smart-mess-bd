@@ -404,22 +404,38 @@ async function loadMembers(){
     return;
   }
 
+  membersReady = false;
+  if(saveMealButton){
+    saveMealButton.disabled = true;
+  }
   memberName.replaceChildren(new Option('Select Member', ''));
-  const querySnapshot = await getDocs(collection(db, 'members'));
-  querySnapshot.forEach((memberDoc)=>{
-    const member = memberDoc.data();
-    if(typeof member.name !== 'string' || !member.name.trim()){
-      return;
-    }
 
-    const option = new Option(member.name.trim(), memberDoc.id);
-    option.dataset.memberName = member.name.trim();
-    memberName.add(option);
-  });
+  // Always read the tenant member directory from the server. A cached/empty
+  // snapshot can otherwise leave the meal form without members after a
+  // tenant switch or a browser session restore.
+  const querySnapshot = await getDocsFromServer(collection(db, 'members'));
+  const members = querySnapshot.docs
+    .map((memberDoc)=>({id: memberDoc.id, ...memberDoc.data()}))
+    .filter((member)=>typeof member.name === 'string' && member.name.trim())
+    .sort((left, right)=>left.name.trim().localeCompare(right.name.trim()));
+
+  for(const member of members){
+    const name = member.name.trim();
+    memberName.add(new Option(name, member.id));
+    memberName.options[memberName.options.length - 1].dataset.memberName = name;
+  }
+
   membersReady = memberName.options.length > 1;
-  saveMealButton.disabled = !membersReady;
+  if(saveMealButton){
+    saveMealButton.disabled = !membersReady;
+  }
   if(!membersReady){
-    showMealFeedback('Add a member before entering meals.', 'warning');
+    showMealFeedback(
+      'No members were returned for this Mess. Check the selected Mess and member access.',
+      'warning'
+    );
+  }else{
+    showMealFeedback('');
   }
 }
 
