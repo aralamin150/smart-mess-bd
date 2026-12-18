@@ -27,8 +27,11 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install pinned test dependencies
+        run: npm install --no-audit --no-fund
+
       - name: Run Node test suites
-        run: node --test tests/*.test.mjs
+        run: npm test
 
       - name: Check JavaScript syntax
         shell: bash
