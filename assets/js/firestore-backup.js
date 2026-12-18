@@ -772,7 +772,7 @@ async function safeRestoreBackup(){
       for(const item of (data.collections.settings || [])){
         if(!item || !item.id) continue;
 
-        const exists = await recordExists("settings", item.id, "");
+        const exists = await recordExists("settings", item.id, messId);
         if(exists){
           skipReasons.push(`settings: ${item.id} already exists, skipped`);
           skippedCount++;
