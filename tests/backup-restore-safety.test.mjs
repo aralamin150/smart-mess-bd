@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getRestorePreflightIssues } from "../assets/js/backup-restore-safety.mjs";
+import { getRestorePreflightIssues, getRestoreIdentityIssues } from "../assets/js/backup-restore-safety.mjs";
 
 test("allows backup restore preflight when no protected records are present", () => {
   assert.deepEqual(getRestorePreflightIssues({ members: [{ id: "m1" }], expenses: [] }), []);
@@ -50,4 +50,12 @@ test("blocks null and array entries inside collection records", () => {
   });
   assert.equal(issues.length, 1);
   assert.match(issues[0], /every record must be an object/);
+});
+
+
+test("requires backup identity metadata to match the selected tenant and schema", () => {
+  assert.deepEqual(getRestoreIdentityIssues({ tenantId: "mess-1", schemaVersion: "2.7.1-P09" }, "mess-1"), []);
+  assert.match(getRestoreIdentityIssues({ tenantId: "mess-2", schemaVersion: "2.7.1-P09" }, "mess-1")[0], /tenant/);
+  assert.match(getRestoreIdentityIssues({ tenantId: "mess-1", schemaVersion: "old" }, "mess-1")[0], /schema/);
+  assert.ok(getRestoreIdentityIssues(null, "mess-1").length);
 });
