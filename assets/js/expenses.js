@@ -29,6 +29,7 @@ import {
   parseAmountToCents
 } from "./expense-helpers.mjs";
 import { publishMessNotification } from "./notifications.js";
+import { queueBazaarBill, listPendingBazaarBills, removePendingBazaarBill, markPendingBazaarConflict } from "./offline-queue.js";
 
 
 /* ===========================================
@@ -122,6 +123,7 @@ document.getElementById(
 
 let bazaarItems = [];
 let marketMembers = [];
+let syncingPendingBazaarBills = false;
 
 let editBillId = null;
 let editedBill = null;
@@ -194,6 +196,110 @@ marketMembers.forEach(member => {
 
 }
 
+
+
+async function refreshPendingBazaarPanel() {
+  const panel = document.getElementById("pendingBazaarPanel");
+  const list = document.getElementById("pendingBazaarList");
+  const count = document.getElementById("pendingBazaarCount");
+  if (!panel || !list) return;
+  const user = auth.currentUser;
+  if (!user?.uid) return;
+  try {
+    const pending = await listPendingBazaarBills(currentMessId(), user.uid);
+    panel.hidden = pending.length === 0;
+    if (count) count.textContent = String(pending.length);
+    list.replaceChildren();
+    for (const entry of pending) {
+      const row = document.createElement("div");
+      row.className = "d-flex justify-content-between align-items-start gap-2 border-top py-2";
+      const details = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = (entry.bill.member || "Member") + " • " + entry.bill.date + " • " + Number(entry.bill.amount || 0).toFixed(2) + " ৳";
+      const state = document.createElement("p");
+      state.className = "small mb-0";
+      state.textContent = entry.status === "conflict"
+        ? "যাচাই প্রয়োজন: " + (entry.lastError || "Conflict")
+        : "Sync-এর অপেক্ষায়";
+      details.append(title, state);
+      const discard = document.createElement("button");
+      discard.type = "button";
+      discard.className = "btn btn-sm btn-outline-danger";
+      discard.textContent = "Discard";
+      discard.addEventListener("click", async () => {
+        if (!confirm("এই Pending বাজারের বিল বাতিল করবেন?")) return;
+        await removePendingBazaarBill(entry.operationId);
+        await refreshPendingBazaarPanel();
+      });
+      row.append(details, discard);
+      list.append(row);
+    }
+  } catch (error) {
+    console.error("Pending Bazar Queue display failed:", error);
+  }
+}
+
+async function syncPendingBazaarBills() {
+  const user = auth.currentUser;
+  if (syncingPendingBazaarBills || !navigator.onLine || !canWriteMarket || !user?.uid) return;
+  syncingPendingBazaarBills = true;
+  try {
+    await requireMarketManager();
+    const pending = await listPendingBazaarBills(currentMessId(), user.uid);
+    for (const entry of pending) {
+      if (entry.status === "conflict") continue;
+      if (auth.currentUser?.uid !== user.uid) break;
+      try {
+        const voucherNo = "BZ-" + entry.bill.date.replaceAll("-", "") + "-O" +
+          entry.operationId.replaceAll("-", "").slice(0, 16).toUpperCase();
+        const reference = doc(db, "expenses", voucherNo);
+        await runTransaction(db, async transaction => {
+          const existing = await transaction.get(reference);
+          if (existing.exists()) {
+            if (existing.data().offlineOperationId === entry.operationId) return;
+            throw new Error("OFFLINE_CONFLICT: Voucher ID already belongs to another bill.");
+          }
+          transaction.set(reference, {
+            ...entry.bill,
+            voucherNo,
+            offlineOperationId: entry.operationId,
+            createdAt: new Date().toISOString()
+          });
+        });
+        const linkedMembers = marketMembers.filter(member =>
+          member.name === entry.bill.member && typeof member.authUid === "string"
+        );
+        if (linkedMembers.length === 1) {
+          await publishMessNotification({
+            recipientUid: linkedMembers[0].authUid,
+            type: "bazar_expense",
+            priority: "normal",
+            title: "বাজারের বিল সংরক্ষিত হয়েছে",
+            message: voucherNo + " নম্বর বাজারের বিল সংরক্ষণ করা হয়েছে।",
+            sourceId: "bill_" + voucherNo
+          }).catch(error => console.error("Offline bazar notification failed:", error));
+        }
+        await removePendingBazaarBill(entry.operationId);
+      } catch (error) {
+        if (error.code === "permission-denied" || /OFFLINE_CONFLICT|accounting period|already exists/i.test(error.message || "")) {
+          await markPendingBazaarConflict(entry.operationId, error.message);
+        } else {
+          console.warn("Bazar bill remains queued for retry:", error);
+          break;
+        }
+      }
+    }
+    await refreshPendingBazaarPanel();
+    await loadExpenses();
+  } catch (error) {
+    console.error("Pending Bazar Sync failed:", error);
+  } finally {
+    syncingPendingBazaarBills = false;
+  }
+}
+
+window.addEventListener("online", syncPendingBazaarBills);
+document.getElementById("retryPendingBazaar")?.addEventListener("click", syncPendingBazaarBills);
 
 /* ===========================================
    REFRESH BILL TABLE
@@ -410,6 +516,8 @@ void (async()=>{
     canWriteMarket = true;
     marketForm.hidden = false;
     await loadMembers();
+    await refreshPendingBazaarPanel();
+    await syncPendingBazaarBills();
   }catch(error){
     if(canWriteMarket) console.error("Bazaar member list failed", error);
   }
@@ -453,6 +561,22 @@ saveBillBtn.addEventListener("click", async()=>{
       amount:totalCents / 100,
       note:"Multi Item Bazaar"
     };
+
+    if (!navigator.onLine) {
+      if (editBillId) throw new Error("অফলাইনে পুরোনো বাজারের বিল পরিবর্তন করা যাবে না।");
+      const currentUser = auth.currentUser;
+      if (!currentUser?.uid) throw new Error("Sign in before queuing an offline Bazar Bill.");
+      await queueBazaarBill({
+        messId: currentMessId(),
+        uid: currentUser.uid,
+        operationId: crypto.randomUUID(),
+        bill
+      });
+      alert("বাজারের বিল এই ডিভাইসে রাখা হয়েছে। ইন্টারনেট ফিরলে Sync হবে।");
+      resetBazaarForm();
+      await refreshPendingBazaarPanel();
+      return;
+    }
 
     let createdVoucherId = null;
     if(editBillId){
