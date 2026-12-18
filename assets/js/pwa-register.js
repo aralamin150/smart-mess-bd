@@ -9,7 +9,7 @@ function renderConnectionStatus() {
     document.body.append(banner);
   }
   if (!navigator.onLine) {
-    banner.textContent = "অফলাইন: আগে খোলা পেজ দেখা যেতে পারে; নতুন হিসাব এন্ট্রি এখনো অফলাইনে সংরক্ষণের নিশ্চয়তা নেই।";
+    banner.textContent = "অফলাইন: আগে থেকে খোলা ও লগইন করা Meals/Bazar পেজে এন্ট্রি Queue হতে পারে; Fund ও অন্যান্য হিসাবের জন্য সংযোগ প্রয়োজন।";
     banner.style.display = "block";
   } else {
     banner.textContent = "ইন্টারনেট সংযুক্ত";
