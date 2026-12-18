@@ -1,0 +1,123 @@
+import { auth, db } from "../../firebase/firebase-config.js";
+import {
+  addDoc,
+  collection,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  updateDoc,
+  doc
+} from "../../firebase/tenant-data.js";
+
+const list = document.getElementById("notificationList");
+const count = document.getElementById("notificationCount");
+const refreshButton = document.getElementById("refreshNotifications");
+let loading = false;
+
+const labels = {
+  bazar_duty: "Bazar duty",
+  bazar_expense: "Bazar expense",
+  fund_low: "Low fund balance",
+  fund_due: "Member due",
+  fund_deposit: "Fund deposit",
+  meal_reminder: "Meal entry reminder",
+  monthly_close: "Monthly closing",
+  sync_status: "Offline sync",
+  system: "System notice"
+};
+
+function element(tag, className, value) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value !== undefined) node.textContent = value;
+  return node;
+}
+
+function render(items) {
+  if (!list) return;
+  list.replaceChildren();
+  const unread = items.filter(item => !item.readAt).length;
+  if (count) count.textContent = String(unread);
+  if (!items.length) {
+    list.append(element("p", "notification-empty", "কোনো নোটিফিকেশন নেই।"));
+    return;
+  }
+  for (const item of items) {
+    const card = element("article", `notification-item ${item.readAt ? "is-read" : "is-unread"}`);
+    const heading = element("div", "notification-heading");
+    heading.append(
+      element("strong", "", item.title || labels[item.type] || "Mess notification"),
+      element("span", `notification-priority priority-${["critical","high","normal","info"].includes(item.priority) ? item.priority : "info"}`, item.priority || "info")
+    );
+    card.append(heading);
+    card.append(element("p", "notification-message", item.message || ""));
+    card.append(element("small", "notification-meta",
+      [labels[item.type] || "Notice", item.createdAt?.toDate?.().toLocaleString("en-BD") || "সময় অনুপলব্ধ"].join(" • ")
+    ));
+    if (!item.readAt && item.id) {
+      const button = element("button", "btn btn-sm btn-outline-primary mt-2", "পড়া হয়েছে");
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await updateDoc(doc(db, "notifications", item.id), {
+            readAt: serverTimestamp(),
+            readBy: auth.currentUser.uid
+          });
+          await loadNotifications();
+        } catch (error) {
+          button.disabled = false;
+          console.error("Notification read update failed:", error);
+        }
+      });
+      card.append(button);
+    }
+    list.append(card);
+  }
+}
+
+export async function loadNotifications() {
+  if (!list || loading || !auth.currentUser) return;
+  loading = true;
+  const uid = auth.currentUser.uid;
+  try {
+    const snapshot = await getDocs(query(
+      collection(db, "notifications"),
+      orderBy("createdAt", "desc"),
+      limit(30)
+    ));
+    if (auth.currentUser?.uid !== uid) return;
+    const items = snapshot.docs.map(entry => ({ id: entry.id, ...entry.data() }))
+      .filter(item => item.recipientUid === uid);
+    render(items);
+  } catch (error) {
+    console.error("Notification load failed:", error);
+    list.replaceChildren(element("p", "notification-empty", "নোটিফিকেশন লোড করা যায়নি।"));
+  } finally {
+    loading = false;
+  }
+}
+
+// Manager-only publishing API. Firestore Rules independently enforce tenant,
+// actor, recipient and payload validation; this client helper is not a trust boundary.
+export async function publishMessNotification({
+  recipientUid, type, priority = "normal", title, message, sourceId = null
+}) {
+  if (!auth.currentUser?.uid) throw new Error("Sign in is required.");
+  if (typeof recipientUid !== "string" || !recipientUid.trim()) throw new Error("A recipient is required.");
+  if (!Object.hasOwn(labels, type)) throw new Error("Unsupported notification type.");
+  if (!["critical", "high", "normal", "info"].includes(priority)) throw new Error("Unsupported priority.");
+  if (typeof title !== "string" || !title.trim() || title.length > 120) throw new Error("A valid title is required.");
+  if (typeof message !== "string" || !message.trim() || message.length > 500) throw new Error("A valid message is required.");
+  return addDoc(collection(db, "notifications"), {
+    recipientUid, actorUid: auth.currentUser.uid, type, priority,
+    title: title.trim(), message: message.trim(), sourceId,
+    readAt: null, readBy: null, createdAt: serverTimestamp()
+  });
+}
+
+if (refreshButton) refreshButton.addEventListener("click", loadNotifications);
+if (auth.currentUser) loadNotifications();
+auth.onAuthStateChanged?.(user => { if (user) loadNotifications(); });
