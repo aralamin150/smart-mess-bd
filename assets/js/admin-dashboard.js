@@ -16,7 +16,7 @@ let plans = [];
 
 function showError(message){ state.className = "alert alert-danger"; state.textContent = message; }
 async function readCollection(name){
-  try{ return (await getDocs(tenantCollection(db, tenantId, name))).docs.map((item)=>({id:item.id,...item.data()})); }
+  try{ return (await getDocs(tenantCollection(db, tenantId, name))).docs.map((item)=>({...item.data(),id:item.id})); }
   catch(error){ return { error: error.message || "Permission denied" }; }
 }
 function centsFromAmount(value){
