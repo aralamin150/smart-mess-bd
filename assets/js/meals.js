@@ -7,7 +7,8 @@ import {
     getDocs,
     getDocsFromServer,
     getDoc,
-    runTransaction
+    runTransaction,
+    currentMessId
 } from "../../firebase/tenant-data.js";
 import {
   calculateMonthlyMealSummary,
@@ -19,6 +20,7 @@ import {
   mealUnitsFromRecord,
   validateMealEntry
 } from "./meal-helpers.mjs";
+import { queueMealEntry, listPendingMealEntries, removePendingMealEntry, markPendingMealConflict } from "./offline-queue.js";
 
 // =====================================
 // Smart Mess BD ERP
@@ -496,6 +498,20 @@ if(mealForm){
         updatedAt: timestamp,
         revision: editingMealRevision + 1
       };
+      if (!navigator.onLine && !wasEditing) {
+        validateMealEntry(mealEntry, loadedMealRecords);
+        const currentUser = auth.currentUser;
+        if (!currentUser?.uid) throw new Error("Sign in before queuing an offline Meal Entry.");
+        await queueMealEntry({
+          messId: currentMessId(),
+          uid: currentUser.uid,
+          targetId,
+          data: mealData
+        });
+        showMealFeedback("Meal Entry এই ডিভাইসে রাখা হয়েছে। ইন্টারনেট ফিরলে Sync হবে।", "warning");
+        resetMealForm();
+        return;
+      }
       const currentMealsSnapshot = await getDocsFromServer(collection(db, 'meals'));
       const currentMeals = currentMealsSnapshot.docs.map((mealDoc)=>({
         ...mealDoc.data(),
@@ -899,6 +915,80 @@ if(summaryMonth){
   summaryMonth.addEventListener('change', ()=>renderMonthlySummary());
 }
 
+
+let syncingPendingMeals = false;
+
+function sameQueuedMeal(existing, queued) {
+  return Object.entries(queued).every(([key, value]) =>
+    JSON.stringify(existing[key]) === JSON.stringify(value)
+  );
+}
+
+async function syncPendingMealEntries() {
+  const user = auth.currentUser;
+  const messId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
+  if (syncingPendingMeals || !navigator.onLine || !canManageMeals || !user?.uid || !messId) return;
+  syncingPendingMeals = true;
+  let changed = false;
+  try {
+    const pending = await listPendingMealEntries(messId, user.uid);
+    for (const entry of pending) {
+      if (entry.status === "conflict") continue;
+      if (auth.currentUser?.uid !== user.uid) break;
+      try {
+        const serverSnapshot = await getDocsFromServer(collection(db, "meals"));
+        const records = serverSnapshot.docs.map(item => ({id:item.id, ...item.data()}));
+        const existing = records.find(item => item.id === entry.targetId);
+        if (existing) {
+          if (sameQueuedMeal(existing, entry.data)) {
+            await removePendingMealEntry(entry.operationId);
+            changed = true;
+          } else {
+            await markPendingMealConflict(entry.operationId, "এই সদস্য ও তারিখের Meal Entry সার্ভারে আগে থেকেই আছে। যাচাই প্রয়োজন।");
+          }
+          continue;
+        }
+        validateMealEntry(entry.data, records);
+        const targetRef = doc(db, "meals", entry.targetId);
+        await runTransaction(db, async transaction => {
+          const live = await transaction.get(targetRef);
+          if (live.exists()) {
+            if (sameQueuedMeal(live.data(), entry.data)) return;
+            throw new Error("OFFLINE_CONFLICT: A different Meal Entry already uses this record ID.");
+          }
+          transaction.set(targetRef, entry.data);
+        });
+        await removePendingMealEntry(entry.operationId);
+        changed = true;
+      } catch (error) {
+        const conflict = error.code === "permission-denied"
+          || /duplicate|already exists|OFFLINE_CONFLICT|invalid meal/i.test(error.message || "");
+        if (conflict) {
+          await markPendingMealConflict(entry.operationId, error.message);
+        } else {
+          console.warn("Meal remains queued for a later retry:", error);
+          break;
+        }
+      }
+    }
+    const remaining = await listPendingMealEntries(messId, user.uid);
+    const conflicts = remaining.filter(item => item.status === "conflict").length;
+    const waiting = remaining.length - conflicts;
+    if (remaining.length) {
+      showMealFeedback(remaining.length + "টি Offline Meal Entry অপেক্ষায় আছে; " + conflicts + "টি যাচাই প্রয়োজন। " + (waiting ? "Sync আবার চেষ্টা হবে।" : ""), "warning");
+    } else if (changed) {
+      showMealFeedback("সব Offline Meal Entry সফলভাবে Sync হয়েছে।", "success");
+    }
+    if (changed) await loadMeals();
+  } catch (error) {
+    console.error("Pending Meal Sync failed:", error);
+  } finally {
+    syncingPendingMeals = false;
+  }
+}
+
+window.addEventListener("online", syncPendingMealEntries);
+
 async function initializeMeals(){
   try{
     const user = await authReady();
@@ -922,6 +1012,7 @@ async function initializeMeals(){
     await loadMeals();
     if(canManageMeals){
       await loadMembers();
+      await syncPendingMealEntries();
     }
   }catch(error){
     applyMealPermissions();
