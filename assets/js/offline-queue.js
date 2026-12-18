@@ -17,8 +17,19 @@ function openDatabase() {
           db.createObjectStore(BAZAAR_STORE, { keyPath: "operationId" });
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          databasePromise = null;
+        };
+        resolve(db);
+      };
       request.onerror = () => reject(request.error || new Error("Offline Queue খোলা যায়নি।"));
+    }).catch(error => {
+      // Do not permanently cache a rejected open promise after a transient failure.
+      databasePromise = null;
+      throw error;
     });
   }
   return databasePromise;
