@@ -71,3 +71,32 @@ test("requires non-empty string IDs for every backup record", () => {
   const issues = getRestorePreflightIssues({ members: [{ id: "" }, { name: "No ID" }] });
   assert.match(issues[0], /non-empty string ID/);
 });
+
+
+test("rejects empty or whitespace tenant IDs and malformed backup metadata", () => {
+  assert.match(getRestoreIdentityIssues({ tenantId: "mess-1", schemaVersion: "2.7.1-P09" }, "")[0], /tenant/);
+  assert.match(getRestoreIdentityIssues({ tenantId: "mess-1", schemaVersion: "2.7.1-P09" }, "   ")[0], /tenant/);
+  assert.match(getRestoreIdentityIssues([], "mess-1")[0], /metadata/);
+  assert.match(getRestoreIdentityIssues({ tenantId: "mess-1" }, "mess-1")[0], /schema/);
+});
+
+test("blocks every protected financial collection before replay", () => {
+  const collections = {
+    deposits: [{ id: "deposit-1" }],
+    personalExpenses: [{ id: "personal-1" }],
+    membershipAudit: [{ id: "audit-1" }],
+    fundTransactions: [{ id: "fund-1" }],
+    fundReconciliations: [{ id: "reconciliation-1" }]
+  };
+  const issues = getRestorePreflightIssues(collections);
+  assert.equal(issues.length, 5);
+  for (const name of Object.keys(collections)) {
+    assert.ok(issues.some(issue => issue.includes(name) && issue.includes("stopped before writing")));
+  }
+});
+
+test("rejects records with non-string IDs instead of coercing them", () => {
+  const issues = getRestorePreflightIssues({ members: [{ id: 123 }, { id: null }] });
+  assert.equal(issues.length, 1);
+  assert.match(issues[0], /non-empty string ID/);
+});
