@@ -1187,8 +1187,10 @@ service cloud.firestore {
         /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
       let expense = getAfter(path).data;
       let audit = getAfter(auditPath).data;
-      return canManageMess(messId)
-        && part.keys().hasOnly([
+      // The paired audit document independently proves that this same atomic
+      // write is made by a currently verified, active manager/admin. Reuse
+      // that validated actor instead of re-reading the profile for each part.
+      return part.keys().hasOnly([
           'recordType', 'messId', 'auditId', 'recordId', 'actorUid',
           'actorRole', 'action', 'partIndex', 'allocations',
           'allocationMethod', 'amountCents', 'createdAt'
@@ -1198,7 +1200,7 @@ service cloud.firestore {
         && part.auditId == auditId
         && part.recordId is string
         && part.actorUid == request.auth.uid
-        && part.actorRole == profile().role
+        && part.actorRole in ['admin', 'manager']
         && part.action == 'fixed_created'
         && part.partIndex in [0, 1]
         && ((partId == 'part0' && part.partIndex == 0)
@@ -1208,7 +1210,6 @@ service cloud.firestore {
         && part.amountCents is int
         && part.amountCents > 0
         && part.createdAt == request.time
-        && existsAfter(path)
         && expense is map
         && expense.expenseType == 'fixed'
         && expense.messId == messId
@@ -1222,9 +1223,12 @@ service cloud.firestore {
         && allocationPartEntryValid(expense, part, 2, part.partIndex == 0 ? 2 : 6)
         && (part.partIndex == 1
           || allocationPartEntryValid(expense, part, 3, 3))
-        && existsAfter(auditPath)
         && audit is map
         && audit.recordType == 'expense'
+        && audit.messId == messId
+        && audit.actorUid == request.auth.uid
+        && audit.actorRole == part.actorRole
+        && audit.createdAt == request.time
         && audit.recordId == part.recordId
         && audit.action == 'fixed_created';
     }
