@@ -133,8 +133,8 @@ try{
     backupData.collections[colName] = [];
     snap.forEach((d)=>{
       backupData.collections[colName].push({
-        id:d.id,
-        ...d.data()
+        ...d.data(),
+        id:d.id
       });
     });
   }
