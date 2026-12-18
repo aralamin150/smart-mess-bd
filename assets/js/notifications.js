@@ -162,7 +162,21 @@ if (markAllButton) markAllButton.addEventListener("click", async () => {
     markAllButton.disabled = false;
   }
 });
-onAuthStateChanged(auth, user => {
-  if (user) loadNotifications();
-  else if (list) render([]);
+onAuthStateChanged(auth, async user => {
+  if (!user) {
+    if (list) render([]);
+    return;
+  }
+  if (!list) return;
+  try {
+    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+    if (auth.currentUser?.uid !== user.uid || !profileSnapshot.exists()) return;
+    const messId = profileSnapshot.data().messId;
+    if (typeof messId !== "string" || !messId.trim()) return;
+    sessionStorage.setItem("messId", messId);
+    localStorage.setItem("messId", messId);
+    await loadNotifications();
+  } catch (error) {
+    console.error("Notification account initialization failed:", error);
+  }
 });
