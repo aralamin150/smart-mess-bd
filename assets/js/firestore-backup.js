@@ -458,13 +458,10 @@ async function validateBackup(data, messId){
     deposits: depCount
   };
 
-  // Cross-check: deposits with fundTransactionId should have related transactions
-  if(ftCount > 0 && depCount > 0){
-    // Basic check - no deep cross-validation to avoid performance issues
-    validationReport.issues.push(
-      `Note: ${ftCount} fund transactions and ${depCount} deposits detected. ` +
-      `During restore, deposits with linked fund transactions will be preserved (not replayed).`
-    );
+  // Validation findings are fatal. Never start writes from a backup that
+  // contains malformed records, tenant mismatches or invalid financial values.
+  if(validationReport.issues.length > 0){
+    validationReport.isValid = false;
   }
 
   return validationReport;
