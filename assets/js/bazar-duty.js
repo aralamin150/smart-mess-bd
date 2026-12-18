@@ -1,6 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import {
-  collection, doc, getDoc, getDocs, serverTimestamp, setDoc
+  collection, doc, getDoc, getDocs, runTransaction, serverTimestamp
 } from "../../firebase/tenant-data.js";
 import { canManageExpenses } from "./expense-helpers.mjs";
 import { publishMessNotification } from "./notifications.js";
@@ -127,10 +127,20 @@ if (save) save.addEventListener("click", async () => {
         ? {memberId:value.memberId, memberName:value.memberName}
         : {memberId:"", memberName:""};
     }
-    const nextRevision = scheduleRevision + 1;
-    await setDoc(doc(db, "bazarDutySchedules", "weekly"), {
-      assignments: clean, revision: nextRevision,
-      updatedBy: auth.currentUser.uid, updatedAt: serverTimestamp()
+    const scheduleRef = doc(db, "bazarDutySchedules", "weekly");
+    let nextRevision = 0;
+    await runTransaction(db, async transaction => {
+      const liveSnapshot = await transaction.get(scheduleRef);
+      const liveRevision = liveSnapshot.exists() && Number.isSafeInteger(liveSnapshot.data().revision)
+        ? liveSnapshot.data().revision : 0;
+      if (liveRevision !== scheduleRevision) {
+        throw new Error("অন্য Manager দায়িত্ব পরিবর্তন করেছেন। নতুন তালিকা লোড করে আবার চেষ্টা করুন।");
+      }
+      nextRevision = liveRevision + 1;
+      transaction.set(scheduleRef, {
+        assignments: clean, revision: nextRevision,
+        updatedBy: auth.currentUser.uid, updatedAt: serverTimestamp()
+      });
     });
     assignments = clean;
     scheduleRevision = nextRevision;
