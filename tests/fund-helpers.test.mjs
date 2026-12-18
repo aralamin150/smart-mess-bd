@@ -14,6 +14,7 @@ import {
   parseFundAmountToCents,
   reverseLegacyDepositAdvance,
   summarizeFundLedger,
+  validateFundDepositLinks,
   validateFundDepositMember
 } from "../assets/js/fund-helpers.mjs";
 
@@ -330,4 +331,32 @@ test("legacy deposit reversal refuses to hide member-advance shortfalls", ()=>{
   assert.throws(()=>reverseLegacyDepositAdvance(1000, 1250), /lower than this deposit/);
   assert.throws(()=>reverseLegacyDepositAdvance(1000, 0), /amounts are invalid/);
   assert.throws(()=>reverseLegacyDepositAdvance(-1, 100), /amounts are invalid/);
+});
+
+
+test("Fund ledger requires every member-deposit transaction to match its tenant deposit record", ()=>{
+  const memberDeposit = tx("member_deposit", 2500, "DEP-LINK-1");
+  const ledger = [opening(10000), memberDeposit];
+  const summary = summarizeFundLedger(ledger);
+  const linkedDeposit = {
+    id:memberDeposit.transactionId,
+    messId:"mess-a",
+    fundTransactionId:memberDeposit.transactionId,
+    memberId:"member-1",
+    member:"Rahim",
+    amountCents:2500,
+    trxId:"DEP-LINK-1",
+    status:"PAID"
+  };
+  assert.equal(validateFundDepositLinks(summary, ledger, [linkedDeposit]).verified, true);
+  assert.equal(validateFundDepositLinks(summary, ledger, []).reason, "deposit_link_mismatch");
+  assert.equal(validateFundDepositLinks(summary, ledger, [{
+    ...linkedDeposit, amountCents:2499
+  }]).reason, "deposit_link_mismatch");
+  assert.equal(validateFundDepositLinks(summary, ledger, [{
+    ...linkedDeposit, messId:"mess-b"
+  }]).reason, "deposit_link_mismatch");
+  assert.equal(validateFundDepositLinks(summary, ledger, [{
+    id:"old-legacy-deposit", amount:25, member:"Rahim"
+  }]).verified, true);
 });
