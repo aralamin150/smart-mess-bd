@@ -23,6 +23,17 @@ const markAllButton = document.getElementById("markAllNotificationsRead");
 let latestNotifications = [];
 let loading = false;
 
+export function makeNotificationSourceId(prefix, value) {
+  if (typeof prefix !== "string" || !/^[A-Za-z0-9_-]{1,20}$/.test(prefix)) {
+    throw new Error("Invalid notification source prefix.");
+  }
+  let hash = 2166136261;
+  for (const character of String(value ?? "")) {
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
+  }
+  return prefix + "_" + (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 const labels = {
   bazar_duty: "Bazar duty",
   bazar_expense: "Bazar expense",
