@@ -2236,6 +2236,54 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /notifications/{notificationId} {
+        // Notifications are addressed to one active account in this Mess.
+        // Only an active Mess manager may create them; recipients may only mark
+        // their own notification as read. Notifications are immutable otherwise.
+        allow read: if canManageMess(messId)
+          || (belongsToMess(messId) && resource.data.recipientUid == request.auth.uid);
+        allow create: if canManageMess(messId)
+          && request.resource.data.keys().hasOnly([
+            'recipientUid', 'actorUid', 'type', 'priority', 'title', 'message',
+            'sourceId', 'readAt', 'readBy', 'createdAt'
+          ])
+          && request.resource.data.recipientUid is string
+          && request.resource.data.recipientUid.size() > 0
+          && request.resource.data.recipientUid.size() <= 128
+          && request.resource.data.actorUid == request.auth.uid
+          && exists(profilePath(request.resource.data.recipientUid))
+          && get(profilePath(request.resource.data.recipientUid)).data.messId == messId
+          && get(profilePath(request.resource.data.recipientUid)).data.get('status', 'active') in ['active', 'Active']
+          && request.resource.data.type in [
+            'bazar_duty', 'bazar_expense', 'fund_low', 'fund_due',
+            'fund_deposit', 'meal_reminder', 'monthly_close', 'sync_status', 'system'
+          ]
+          && request.resource.data.priority in ['critical', 'high', 'normal', 'info']
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0
+          && request.resource.data.message.size() <= 500
+          && (request.resource.data.sourceId == null || request.resource.data.sourceId is string)
+          && request.resource.data.readAt == null
+          && request.resource.data.readBy == null
+          && request.resource.data.createdAt == request.time;
+        allow update: if belongsToMess(messId)
+          && resource.data.recipientUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'readBy'])
+          && request.resource.data.readAt == request.time
+          && request.resource.data.readBy == request.auth.uid
+          && request.resource.data.recipientUid == resource.data.recipientUid
+          && request.resource.data.actorUid == resource.data.actorUid
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.priority == resource.data.priority
+          && request.resource.data.title == resource.data.title
+          && request.resource.data.message == resource.data.message
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if false;
+      }
+
       match /members/{memberId} {
         allow get: if canManageMess(messId)
           || canReadLegacyMemberList(messId)
