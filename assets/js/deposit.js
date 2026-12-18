@@ -187,8 +187,8 @@ db,
 );
 
 depositMembers = snapshot.docs.map((item)=>({
-  id:item.id,
-  ...item.data()
+  ...item.data(),
+  id:item.id
 }));
 depositMembers.forEach((member)=>{
     const option = document.createElement("option");
