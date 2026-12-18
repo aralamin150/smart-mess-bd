@@ -255,7 +255,7 @@ async function validateMemberReferences(memberIds, messId){
       continue;
     }
 
-    const ref = doc(db, "members", memberId);
+    const ref = doc(db, "messes", messId, "members", memberId);
     const snap = await getDoc(ref);
     if(snap.exists() && snap.data().messId === messId){
       validIds.add(memberId);
@@ -286,7 +286,7 @@ async function validateDepositReferences(deposits, messId){
 
     // Check member exists
     if(deposit.memberId){
-      const memberRef = doc(db, "members", deposit.memberId);
+      const memberRef = doc(db, "messes", messId, "members", deposit.memberId);
       const memberSnap = await getDoc(memberRef);
       if(!memberSnap.exists() || memberSnap.data().messId !== messId){
         issues.push({
@@ -576,7 +576,7 @@ async function safeRestoreBackup(){
           continue;
         }
 
-        const memberRef = doc(db, "members", item.id);
+        const memberRef = doc(db, "messes", messId, "members", item.id);
         const memberData = {};
 
         const memberFields = [
@@ -626,7 +626,7 @@ async function safeRestoreBackup(){
             continue;
           }
 
-          const expenseRef = doc(db, "expenses", item.id);
+          const expenseRef = doc(db, "messes", messId, "expenses", item.id);
           const expenseData = {
             expenseType: item.expenseType,
             title: item.title || "Fixed Expense",
@@ -675,7 +675,7 @@ async function safeRestoreBackup(){
 
         // Verify member exists
         if(item.memberId){
-          const memberRef = doc(db, "members", item.memberId);
+          const memberRef = doc(db, "messes", messId, "members", item.memberId);
           const memberSnap = await getDoc(memberRef);
           if(!memberSnap.exists() || memberSnap.data().messId !== messId){
             skipReasons.push(`personalExpenses: ${item.id} references member ${item.memberId} not found in tenant, skipped`);
@@ -687,7 +687,7 @@ async function safeRestoreBackup(){
         // Verify setting is enabled (personal expense module must be enabled)
         if(item.paymentSource !== "member_personal_money"){
           // Only check setting for non-personal-payment sources
-          const settingRef = doc(db, "moduleSettings", "personalExpense");
+          const settingRef = doc(db, "messes", messId, "moduleSettings", "personalExpense");
           const settingSnap = await getDoc(settingRef);
           if(settingSnap.exists() && settingSnap.data().enabled !== true){
             skipReasons.push(`personalExpenses: ${item.id} - personal expense module disabled, skipped`);
@@ -696,7 +696,7 @@ async function safeRestoreBackup(){
           }
         }
 
-        const personalRef = doc(db, "personalExpenses", item.id);
+        const personalRef = doc(db, "messes", messId, "personalExpenses", item.id);
         const personalData = {
           ...item,
           messId: messId,
@@ -779,7 +779,7 @@ async function safeRestoreBackup(){
           continue;
         }
 
-        const settingRef = doc(db, "settings", item.id);
+        const settingRef = doc(db, "messes", messId, "settings", item.id);
         await setDoc(settingRef, item, { merge: true });
         restoredCount++;
       }
@@ -880,7 +880,7 @@ async function safeRestoreBackup(){
         }
 
         // Only restore if it's a new audit record (not overwriting existing)
-        const auditRef = doc(db, "membershipAudit", item.id);
+        const auditRef = doc(db, "messes", messId, "membershipAudit", item.id);
         await setDoc(auditRef, {
           ...item,
           messId: messId,
