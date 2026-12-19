@@ -51,6 +51,17 @@ function applyCurrency(symbol,code,version){
   }
 }
 
+window.addEventListener("mess-currency-changed",(event)=>{
+  const config = event.detail || {};
+  if(config.currency && config.currencyCode){
+    applyCurrency(config.currency,config.currencyCode,config.currencyVersion || 1);
+  }
+  if(["bn","en"].includes(config.language)){
+    localStorage.setItem("language",config.language);
+    window.setAppLanguage?.(config.language);
+  }
+});
+
 onAuthStateChanged(auth,async(user)=>{
   if(!user) return;
   try{
