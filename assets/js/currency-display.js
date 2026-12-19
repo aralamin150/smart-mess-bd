@@ -33,8 +33,8 @@ function applyCurrency(symbol,code,version){
   if(window.setAppLanguage){
     window.setAppLanguage(localStorage.getItem("language") || "en");
   }
-  if(!window.__messCurrencyObserver){
-    window.__messCurrencyObserver = new MutationObserver((mutations)=>{
+  if(window.__messCurrencyObserver) window.__messCurrencyObserver.disconnect();
+  window.__messCurrencyObserver = new MutationObserver((mutations)=>{
       for(const mutation of mutations){
         if(mutation.type === "characterData"){
           replaceCurrencyInNode(mutation.target,symbol);
@@ -43,8 +43,8 @@ function applyCurrency(symbol,code,version){
           if(mutation.type === "attributes") replaceCurrencyInNode(mutation.target,symbol);
         }
       }
-    });
-    window.__messCurrencyObserver.observe(document.body,{
+  });
+  window.__messCurrencyObserver.observe(document.body,{
       subtree:true,childList:true,characterData:true,attributes:true,
       attributeFilter:["placeholder","title","aria-label","alt"]
     });
