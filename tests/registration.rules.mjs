@@ -67,7 +67,7 @@ function registrationClient(){
 
 function signupDetails(){
   return {
-    email: `signup-${randomUUID()}@example.invalid`,
+    email: `signup-${randomUUID()}@example.com`,
     password: "Emulator-fixture-only-63",
     managerName: "Test Manager",
     messName: "Test Mess"
