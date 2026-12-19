@@ -2210,9 +2210,9 @@ service cloud.firestore {
             ? (isLegacyExpenseRecord(resource.data)
               ? updateMarketExpenseFundPayment(messId, expenseId)
               : updateFixedExpenseFundPayment(messId, expenseId))
-            : (isLegacyExpenseRecord(resource.data)
+            : (isAdminOf(messId) && (isLegacyExpenseRecord(resource.data)
               ? updateLegacyExpense(messId, expenseId)
-              : updateFixedExpenseIsAudited(messId, expenseId)));
+              : updateFixedExpenseIsAudited(messId, expenseId))));
         allow delete: if false;
       }
 
@@ -2398,7 +2398,8 @@ service cloud.firestore {
           depositId,
           request.resource.data
         ) && accountingPeriodIsOpen(messId, request.resource.data);
-        allow update: if canManageMess(messId)
+        // Legacy deposit corrections are restricted to Admin; new deposits remain available to Managers.
+        allow update: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
@@ -2411,7 +2412,8 @@ service cloud.firestore {
           && fundAuditMatches(
             messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
           );
-        allow delete: if canManageMess(messId)
+        // Financial history is never deletable by a Manager.
+        allow delete: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
           && fundAuditMatches(
