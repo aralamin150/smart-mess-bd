@@ -1,6 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { currentMessId, doc, getDoc, serverTimestamp, setDoc } from "../../firebase/tenant-data.js";
+import { currentMessId, collection, doc, getDoc, getDocs, serverTimestamp, setDoc } from "../../firebase/tenant-data.js";
 import { canManageExpenses } from "./expense-helpers.mjs";
 import { getCurrencyByCountry, SUPPORTED_CURRENCIES } from "./mess-config-helpers.mjs";
 
@@ -122,6 +122,18 @@ form.addEventListener("submit", async(event)=>{
         }
         const previousCurrencyCode = loadedSettings.currencyCode || "BDT";
         const currencyChanged = previousCurrencyCode !== currency.code;
+        if(currencyChanged){
+          const ledgers = await Promise.all([
+            getDocs(collection(db,"expenses")),
+            getDocs(collection(db,"personalExpenses")),
+            getDocs(collection(db,"deposits")),
+            getDocs(collection(db,"fundTransactions")),
+            getDocs(collection(db,"fundReconciliations"))
+          ]);
+          if(ledgers.some((snapshot)=>!snapshot.empty)){
+            throw new Error("This mess already has financial history. Currency cannot be relabelled; start a separate mess for another currency until a safe currency-period migration is available.");
+          }
+        }
         return {
           countryCode:country,
           currencyCode:currency.code,
@@ -150,7 +162,7 @@ form.addEventListener("submit", async(event)=>{
     await setDoc(doc(db, "settings", "mess_settings"), settings, {merge:true});
     loadedSettings = {...loadedSettings,...settings};
     localStorage.setItem("language", settings.language);
-    showStatus("Settings saved for this mess. New currency settings apply to the next accounting period; previous amounts are not converted.", "success");
+    showStatus("Settings saved for this mess. Currency saved. No existing financial entries were converted or relabelled.", "success");
   }catch(error){
     console.error("Settings save failed:", error);
     showStatus(error.message || "Settings could not be saved.", "danger");
