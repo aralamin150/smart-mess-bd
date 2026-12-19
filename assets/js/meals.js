@@ -476,6 +476,7 @@ if(mealForm){
       const timestamp = new Date().toISOString();
       const mealData = {
         ...mealEntry,
+        ...(!wasEditing ? { createdBy: auth.currentUser.uid } : {}),
         createdAt: editingMealCreatedAt || timestamp,
         updatedAt: timestamp,
         revision: editingMealRevision + 1
