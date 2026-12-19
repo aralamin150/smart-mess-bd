@@ -9,7 +9,7 @@ function renderConnectionStatus() {
     document.body.append(banner);
   }
   if (!navigator.onLine) {
-    banner.textContent = "অফলাইন: আগে থেকে খোলা ও লগইন করা Meals/Bazar পেজে এন্ট্রি Queue হতে পারে; Fund ও অন্যান্য হিসাবের জন্য সংযোগ প্রয়োজন।";
+    banner.textContent = "অফলাইন: আগে Cache করা পেজ দেখা যেতে পারে; নতুন হিসাব সংরক্ষণ বা পরিবর্তনের জন্য ইন্টারনেট সংযোগ প্রয়োজন।";
     banner.style.display = "block";
   } else {
     banner.textContent = "ইন্টারনেট সংযুক্ত";
