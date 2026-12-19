@@ -1065,6 +1065,29 @@ service cloud.firestore {
         && allocationTotal(allocations) == expense.amountCents;
     }
 
+    function validExpenseCategory(messId, categoryType, categoryName) {
+      let registryPath = /databases/$(database)/documents/messes/$(messId)/settings/expense_categories;
+      return categoryType == 'fixed'
+        ? categoryName in [
+            'Food Expense', 'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
+            'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies', 'Other Fixed Expense'
+          ] || (
+            exists(registryPath)
+            && get(registryPath).data.keys().hasAny(['fixedCategoryNames'])
+            && categoryName in get(registryPath).data.fixedCategoryNames
+          )
+        : categoryType == 'personal'
+          ? categoryName in [
+              'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
+              'Personal Transport', 'Other Personal Expense'
+            ] || (
+              exists(registryPath)
+              && get(registryPath).data.keys().hasAny(['personalCategoryNames'])
+              && categoryName in get(registryPath).data.personalCategoryNames
+            )
+          : false;
+    }
+
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
       return expense.keys().hasOnly([
           'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
@@ -1082,11 +1105,7 @@ service cloud.firestore {
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
-          'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies',
-          'Other Fixed Expense'
-        ]
+        && validExpenseCategory(messId, 'fixed', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
@@ -1340,10 +1359,7 @@ service cloud.firestore {
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
-          'Personal Transport', 'Other Personal Expense'
-        ]
+        && validExpenseCategory(messId, 'personal', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
