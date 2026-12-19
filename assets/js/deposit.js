@@ -361,7 +361,7 @@ async function saveBulkDeposits(){
     document.querySelectorAll(".bulk-deposit-amount").forEach((input)=>{input.value="";});
     document.getElementById("bulkDepositNote").value = "";
     document.getElementById("bulkDepositConfirmed").checked = false;
-    status.textContent = `Successfully posted ${plans.length} deposits. All records were committed atomically.`;
+    status.textContent = `Successfully posted ${plans.length} deposits atomically. Change the Batch Reference before the next batch.`;
     await loadMembers();
     await loadDeposits();
     window.dispatchEvent(new CustomEvent("fund-data-changed"));
