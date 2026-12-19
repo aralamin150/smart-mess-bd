@@ -3687,7 +3687,7 @@ service cloud.firestore {
 , '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
           && (!data.keys().hasAny(['currencyCode']) || data.currencyCode in ['BDT', 'INR', 'USD', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'MYR', 'SGD', 'CAD', 'AUD', 'EUR', 'JPY', 'KRW', 'TRY', 'PKR', 'NPR', 'LKR', 'ZAR'])
           && (!data.keys().hasAny(['countryCode']) || data.countryCode in ['BD', 'IN', 'US', 'GB', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'MY', 'SG', 'CA', 'AU', 'EU', 'JP', 'KR', 'TR', 'PK', 'NP', 'LK', 'ZA'])
-          && (!data.keys().hasAny(['language']) || data.language in ['bn', 'en', 'ar', 'hi', 'ur', 'ms'])
+          && (!data.keys().hasAny(['language']) || data.language in ['bn', 'en'])
           && (!data.keys().hasAny(['currencyName']) || (data.currencyName is string && data.currencyName.size() <= 80))
           && (!data.keys().hasAny(['currencyVersion']) || (data.currencyVersion is int && data.currencyVersion >= 1 && data.currencyVersion <= 10000))
           && (!data.keys().hasAny(['currencyEffectiveAt']) || data.currencyEffectiveAt is timestamp)
