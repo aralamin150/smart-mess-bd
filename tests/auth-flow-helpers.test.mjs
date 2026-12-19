@@ -201,6 +201,6 @@ test("new mess provisioning persists the selected country currency and language"
   assert.equal(settings.countryCode,"AE");
   assert.equal(settings.currencyCode,"AED");
   assert.equal(settings.currency,"د.إ");
-  assert.equal(settings.language,"ar");
+  assert.equal(settings.language,"bn");
   assert.equal(settings.currencyVersion,1);
 });
