@@ -38,9 +38,10 @@ let activePeriodId=null;
 
 async function loadPeriods(){
   const messId=currentMessId();
-  const [settingsSnap,periodSnap]=await Promise.all([
+  const [settingsSnap,periodSnap,auditSnap]=await Promise.all([
     getDoc(doc(db,"settings","mess_settings")),
-    getDocs(collection(db,"currencyPeriods"))
+    getDocs(collection(db,"currencyPeriods")),
+    getDocs(collection(db,"currencyPeriodAudit"))
   ]);
   const settings=settingsSnap.exists()?settingsSnap.data():{};
   activePeriodId=settings.activeCurrencyPeriodId || null;
@@ -72,7 +73,29 @@ async function loadPeriods(){
     }else action.textContent="Current";
     tr.appendChild(action);body.appendChild(tr);
   }
+
   table.appendChild(body);history.appendChild(table);
+  const auditTitle=document.createElement("h3");
+  auditTitle.className="h6 mt-3";
+  auditTitle.textContent="Currency Period Audit History";
+  history.appendChild(auditTitle);
+  const events=auditSnap.docs.map(item=>({id:item.id,...item.data()}))
+    .sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+  if(!events.length){const empty=document.createElement("p");empty.className="small text-muted";empty.textContent="No audit events yet.";history.appendChild(empty);}
+  else{
+    const auditTable=document.createElement("table");
+    auditTable.className="table table-sm";
+    auditTable.innerHTML="<thead><tr><th>Action</th><th>Period</th><th>Reason</th><th>Actor</th><th>Time</th></tr></thead>";
+    const auditBody=document.createElement("tbody");
+    for(const event of events){
+      const tr=document.createElement("tr");
+      for(const value of [event.action,event.periodId,event.reason,event.actorUid,event.createdAt?.toDate?.()?.toLocaleString?.()||"—"]){
+        const td=document.createElement("td");td.textContent=String(value??"—");tr.appendChild(td);
+      }
+      auditBody.appendChild(tr);
+    }
+    auditTable.appendChild(auditBody);history.appendChild(auditTable);
+  }
 }
 
 async function initialize(user){
