@@ -2213,10 +2213,13 @@ service cloud.firestore {
           && canReadMessCollection(messId, collectionName);
         allow create: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || request.resource.data.get('createdBy', '') == request.auth.uid)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow update: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || isAdminOf(messId))
+          && (collectionName != 'meals' || isAdminOf(messId)
+            || resource.data.get('createdBy', '') == request.auth.uid
+              && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', ''))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow delete: if collectionName != 'settings'
