@@ -34,7 +34,12 @@ test("used categories cannot be deleted and defaults are protected", ()=>{
   });
   assert.throws(()=>deleteExpenseCategory(registry,"custom-1",{usageCount:2}),/cannot be deleted/);
   assert.throws(()=>deleteExpenseCategory(registry,"fixed-default-0"),/Default/);
-  assert.equal(deleteExpenseCategory(registry,"custom-1",{usageCount:0}).some((x)=>x.id==="custom-1"),false);
+  const archived = deleteExpenseCategory(registry,"custom-1",{
+    usageCount:0,actorUid:"manager",at:"2026-12-21T00:00:00Z"
+  }).find((x)=>x.id==="custom-1");
+  assert.equal(archived.active,false);
+  assert.equal(archived.history.at(-1).action,"deleted");
+  assert.equal(archived.history.at(-1).actorUid,"manager");
 });
 
 test("duplicate names and malformed categories are rejected", ()=>{
