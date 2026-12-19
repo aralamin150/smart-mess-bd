@@ -93,14 +93,20 @@ export function renameExpenseCategory(registry, id, nextName, {actorUid,at} = {}
   return categories;
 }
 
-export function deleteExpenseCategory(registry, id, {usageCount = 0} = {}){
+export function deleteExpenseCategory(registry, id, {usageCount = 0,actorUid = null,at = null} = {}){
   const categories = normalizeCategoryRegistry({categories:registry});
   const category = categories.find((item)=>item.id === id);
   if(!category) throw new Error("Expense category was not found.");
   if(category.isDefault) throw new Error("Default expense categories cannot be deleted.");
   if(!Number.isSafeInteger(usageCount) || usageCount < 0) throw new Error("Category usage count is invalid.");
   if(usageCount > 0) throw new Error("This category has accounting entries and cannot be deleted. Rename it instead.");
-  return categories.filter((item)=>item.id !== id);
+  if(!category.active) return categories;
+  category.active = false;
+  category.updatedAt = at;
+  category.history = [...category.history,{
+    action:"deleted",name:category.name,actorUid,at
+  }];
+  return categories;
 }
 
 export function findCategoryForHistoricalName(registry, type, name){
