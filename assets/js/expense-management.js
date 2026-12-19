@@ -92,7 +92,7 @@ function auditSummary(record){
   };
 }
 
-function allocationAuditPart(record, auditId, partIndex){
+function allocationAuditPart(record, auditId){
   return {
     recordType: "expense_allocation_part",
     messId: currentMessId(),
@@ -101,8 +101,8 @@ function allocationAuditPart(record, auditId, partIndex){
     actorUid: auth.currentUser.uid,
     actorRole: managerProfile.role,
     action: "fixed_created",
-    partIndex,
-    allocations: record.allocationSnapshot.slice(partIndex === 0 ? 0 : 4, partIndex === 0 ? 4 : 7),
+    partIndex: 0,
+    allocations: record.allocationSnapshot,
     allocationMethod: record.allocationMethod,
     amountCents: record.amountCents,
     createdAt: serverTimestamp()
@@ -571,7 +571,6 @@ async function saveFixedExpense(event){
       const expenseRef = doc(db, "expenses", expenseId);
       const auditRef = doc(db, "membershipAudit", auditId);
       const part0Ref = doc(db, "membershipAudit", auditId, "allocationParts", "part0");
-      const part1Ref = doc(db, "membershipAudit", auditId, "allocationParts", "part1");
       await runTransaction(db, async(transaction)=>{
         // Immutable allocation-audit parts validate every allocation member
         // against this tenant in Firestore Rules. Avoid reading one member
@@ -596,8 +595,7 @@ async function saveFixedExpense(event){
           null,
           auditSummary(recordToSave)
         ));
-        transaction.set(part0Ref, allocationAuditPart({ ...recordToSave, id: expenseId }, auditId, 0));
-        transaction.set(part1Ref, allocationAuditPart({ ...recordToSave, id: expenseId }, auditId, 1));
+        transaction.set(part0Ref, allocationAuditPart({ ...recordToSave, id: expenseId }, auditId));
       });
     }
     resetFixedForm();
