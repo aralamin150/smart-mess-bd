@@ -1055,15 +1055,15 @@ service cloud.firestore {
       return base + (index < remainder ? 1 : 0);
     }
 
-    function validAllocationAt(messId, expense, index) {
+    function validAllocationAt(expense, index) {
       let allocations = expense.allocationSnapshot;
       return allocations.size() <= index
-        || validAllocation(messId, allocations[index], expense.allocationMethod)
+        || validAllocation(allocations[index], expense.allocationMethod)
           && (expense.allocationMethod != 'equal'
             || allocations[index].amountCents == expectedEqualShare(expense, index));
     }
 
-    function validAllocation(messId, allocation, method) {
+    function validAllocation(allocation, method) {
       return allocation is map
           && allocation.keys().hasOnly([
             'memberId', 'memberName', 'amountCents',
@@ -1074,8 +1074,7 @@ service cloud.firestore {
           && allocation.amountCents is int
           && allocation.amountCents > 0
           && allocation.allocationMethod == method
-          && allocation.allocatedAt is string
-          && existsAfter(memberPath(messId, allocation.memberId));
+          && allocation.allocatedAt is string;
     }
 
     function allocationsAreSorted(allocations) {
@@ -1103,7 +1102,7 @@ service cloud.firestore {
         );
     }
 
-    function fixedAllocationAmountsValid(messId, expense) {
+    function fixedAllocationAmountsValid(expense) {
       let allocations = expense.allocationSnapshot;
       return allocations is list
         && allocations.size() > 0
@@ -1111,13 +1110,13 @@ service cloud.firestore {
         && expense.allocationMethod in ['equal', 'selected', 'custom']
         && allocationsAreSorted(allocations)
         && allocationTotal(allocations) == expense.amountCents
-        && validAllocationAt(messId, expense, 0)
-        && validAllocationAt(messId, expense, 1)
-        && validAllocationAt(messId, expense, 2)
-        && validAllocationAt(messId, expense, 3)
-        && validAllocationAt(messId, expense, 4)
-        && validAllocationAt(messId, expense, 5)
-        && validAllocationAt(messId, expense, 6);
+        && validAllocationAt(expense, 0)
+        && validAllocationAt(expense, 1)
+        && validAllocationAt(expense, 2)
+        && validAllocationAt(expense, 3)
+        && validAllocationAt(expense, 4)
+        && validAllocationAt(expense, 5)
+        && validAllocationAt(expense, 6);
     }
 
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
@@ -1201,7 +1200,7 @@ service cloud.firestore {
       return canManageMess(messId)
         && audit is map
         && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
-        && fixedAllocationAmountsValid(messId, expense)
+        && fixedAllocationAmountsValid(expense)
         && audit.after.amountCents == expense.amountCents
         && audit.after.category == expense.category
         && audit.after.status == expense.status
