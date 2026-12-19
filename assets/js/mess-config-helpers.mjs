@@ -25,11 +25,7 @@ export const SUPPORTED_CURRENCIES = Object.freeze([
 
 export const SUPPORTED_LANGUAGES = Object.freeze([
   { code:"bn", name:"বাংলা" },
-  { code:"en", name:"English" },
-  { code:"ar", name:"العربية" },
-  { code:"hi", name:"हिन्दी" },
-  { code:"ur", name:"اردو" },
-  { code:"ms", name:"Bahasa Melayu" }
+  { code:"en", name:"English" }
 ]);
 
 export function getCurrencyByCountry(countryCode){
