@@ -246,18 +246,19 @@ test("closed snapshot and event reject edits, deletes and a duplicate close", as
 });
 
 test("two re-closes advance once each and preserve all earlier snapshots and reopen events", async () => {
-  const { path, manager } = await fixture();
+  const { path, manager, admin } = await fixture();
   await close(path, manager, 1, "close-v1");
   const firstEvent = doc(manager.db, `${path}/monthlyCloseEvents/close-v1`);
   const original = (await getDocFromServer(firstEvent)).data();
-  await reopen(path, manager, "Correct confirmed charge");
+  await assertFails(reopen(path, manager, "Manager cannot reopen a closed month"));
+  await reopen(path, admin, "Correct confirmed charge");
   await close(path, manager, 2, "close-v2");
   const stale = writeBatch(manager.db);
-  stageReopen(stale, path, manager, "This reason was entered for version one", "unique-stale-attempt", 1);
+  stageReopen(stale, path, admin, "This reason was entered for version one", "unique-stale-attempt", 1);
   await assertFails(stale.commit());
   const secondEvent = doc(manager.db, `${path}/monthlyCloseEvents/close-v2`);
   const second = (await getDocFromServer(secondEvent)).data();
-  await reopen(path, manager, "Second authorized correction", 2);
+  await reopen(path, admin, "Second authorized correction", 2);
   const attempts = await Promise.allSettled([
     close(path, manager, 3, "close-v3-a"), close(path, manager, 3, "close-v3-b")
   ]);
@@ -271,7 +272,7 @@ test("two re-closes advance once each and preserve all earlier snapshots and reo
 });
 
 test("an authorized re-close with both adjacent states present fits the local Rules access budget", async () => {
-  const { path, manager } = await fixture();
+  const { path, manager, admin } = await fixture();
   const july = "2025-07";
   await close(path, manager, 1, "close-may");
   for (const [periodMonth, eventId, predecessor] of [
@@ -283,7 +284,7 @@ test("an authorized re-close with both adjacent states present fits the local Ru
   }
   for (const [periodMonth, eventId] of [[july, "reopen-july"], [openMonth, "reopen-june"]]) {
     const batch = writeBatch(manager.db);
-    stageReopen(batch, path, manager, "Verify adjacent period balance", eventId, 1, periodMonth);
+    stageReopen(batch, path, admin, "Verify adjacent period balance", eventId, 1, periodMonth);
     await batch.commit();
   }
   const reclose = writeBatch(manager.db);
@@ -311,7 +312,10 @@ test("concurrent closes and reopens of one month each commit one matching event"
   const events = await getDocsFromServer(eventsRef);
   assert.deepEqual(events.docs.map((item) => item.id), [state.eventId]);
 
-  const reopens = [manager, admin].map((actor, index) => runTransaction(actor.db, async (transaction) => {
+  const managerReopen = writeBatch(manager.db);
+  stageReopen(managerReopen, path, manager, "Manager must not reopen", "reopen-manager-denied");
+  await assertFails(managerReopen.commit());
+  const reopens = [admin].map((actor, index) => runTransaction(actor.db, async (transaction) => {
     const live = await transaction.get(doc(actor.db, `${path}/monthlyCloses/${month}`));
     if (live.data().status !== "closed") throw new Error("Month already reopened");
     stageReopen(transaction, path, actor, "Correct confirmed charge", `reopen-${index}`);
