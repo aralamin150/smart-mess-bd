@@ -119,7 +119,7 @@ async function handleOpen(){
     if(!date)throw new Error("Select the period start date.");
     if(!confirm(`Open a new ${currency.code} currency period from ${date}? Previous financial records will not be converted.`))return;
     setBusy(true);
-    const result=await openPeriod({messId:currentMessId(),currencyCode:currency.code,currencySymbol:currency.symbol,startDate:date,reason:"Currency period opened from Mess Settings"});
+    const result=await openPeriod({messId:currentMessId(),currencyCode:currency.code,currencySymbol:currency.symbol,countryCode:currency.countryCode,startDate:date,reason:"Currency period opened from Mess Settings"});
     tell(`Currency period ${result.data.periodId} opened.`);
     await loadPeriods();
     window.dispatchEvent(new CustomEvent("mess-currency-changed",{detail:{currency:currency.symbol,currencyCode:currency.code}}));
