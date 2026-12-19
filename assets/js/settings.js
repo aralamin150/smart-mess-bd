@@ -161,7 +161,12 @@ form.addEventListener("submit", async(event)=>{
     await setDoc(doc(db, "settings", "mess_settings"), settings, {merge:true});
     loadedSettings = {...loadedSettings,...settings};
     localStorage.setItem("language", settings.language);
-    showStatus("Settings saved for this mess. Currency saved. No existing financial entries were converted or relabelled.", "success");
+    window.dispatchEvent(new CustomEvent("mess-currency-changed",{detail:{
+      currency:settings.currency,currencyCode:settings.currencyCode,
+      currencyVersion:settings.currencyVersion,language:settings.language
+    }}));
+    showStatus("Settings saved. No existing financial entries were converted or relabelled.", "success");
+    window.setTimeout(()=>window.location.reload(),900);
   }catch(error){
     console.error("Settings save failed:", error);
     showStatus(error.message || "Settings could not be saved.", "danger");
