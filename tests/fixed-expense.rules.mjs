@@ -164,7 +164,11 @@ test("Fixed Expense Rules matrix supports 1-7 members and denies invalid writes"
         recordId: id, action: "fixed_updated", before: null, after: null,
         reason: "Correction", createdAt: serverTimestamp()
       });
-      await assertFails(managerEdit.commit());
+      await assertSucceeds(managerEdit.commit());
+      assert.equal(
+        (await getDocFromServer(doc(manager, `messes/${messId}/expenses/${id}`))).data().title,
+        "Manager attempted edit"
+      );
 
       const adminEditAuditId = `${auditId}-admin-edit`;
       const adminEdit = writeBatch(admin);
