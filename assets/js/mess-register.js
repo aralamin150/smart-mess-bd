@@ -1,4 +1,5 @@
 import { app } from "../../firebase/firebase-config.js";
+import { getCurrencyByCountry } from "./mess-config-helpers.mjs";
 import { managerRegistrationError, managerRegistrationMessage, registerMessManager } from "./manager-registration.js";
 import {
   getAuth,
@@ -16,6 +17,12 @@ const registrationApp = getApps().find(
 const registrationAuth = getAuth(registrationApp);
 const registrationDb = getFirestore(registrationApp);
 const registerForm = document.getElementById("messRegisterForm");
+const countrySelect = document.getElementById("messCountry");
+const currencySelect = document.getElementById("messCurrency");
+countrySelect.addEventListener("change", ()=>{
+  const currency = getCurrencyByCountry(countrySelect.value);
+  if(currency) currencySelect.value = currency.code;
+});
 
 registerForm.addEventListener("submit", async(event)=>{
   event.preventDefault();
@@ -50,7 +57,10 @@ registerForm.addEventListener("submit", async(event)=>{
   let result;
   try{
     result = await registerMessManager(registrationAuth, registrationDb, {
-      email, password, managerName: username, messName
+      email, password, managerName: username, messName,
+      countryCode:countrySelect.value,
+      currencyCode:currencySelect.value,
+      language:document.getElementById("messLanguage").value
     });
   }catch(error){
     showToast(managerRegistrationError(error), "error");
