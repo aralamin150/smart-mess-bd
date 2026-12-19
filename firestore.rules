@@ -2121,7 +2121,22 @@ service cloud.firestore {
           ? validMessSettings(request.resource.data)
           : canManageMess(messId)
             && managerSafeMessSettingsUpdate()
-            && validMessSettings(request.resource.data);
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'bazaarAlertEnabled', 'fundLowAlertEnabled',
+              'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+              'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+              'updatedBy', 'updatedAt'
+            ])
+            && request.resource.data.bazaarAlertEnabled is bool
+            && request.resource.data.fundLowAlertEnabled is bool
+            && request.resource.data.notifyBazarDuty is bool
+            && request.resource.data.notifyBazarExpense is bool
+            && request.resource.data.notifyFundAlerts is bool
+            && request.resource.data.notifyMealReminder is bool
+            && request.resource.data.notifyMonthlyClose is bool
+            && request.resource.data.notifySystem is bool
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time;
       }
       // Other settings documents retain the ordinary tenant policy; the
       // canonical mess_settings document is governed only by its strict rule.
