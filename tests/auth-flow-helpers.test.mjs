@@ -195,7 +195,7 @@ test("registration refuses legacy profiles and conflicting tenant ownership", ()
 test("new mess provisioning persists the selected country currency and language", ()=>{
   const records = planManagerRegistrationRecords(
     {uid:"new-manager",email:"new@example.com",emailVerified:true},
-    {managerName:"New Manager",messName:"New Mess",countryCode:"AE",currencyCode:"AED",language:"ar"}
+    {managerName:"New Manager",messName:"New Mess",countryCode:"AE",currencyCode:"AED",language:"bn"}
   );
   const settings = records.find((record)=>record.kind === "settings").data;
   assert.equal(settings.countryCode,"AE");
