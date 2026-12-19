@@ -92,7 +92,7 @@ function makeExpense({ members, count, method, messId, uid, id, auditId, role = 
     reason: null,
     createdAt: serverTimestamp()
   };
-  const part = (partIndex) => ({
+  const part0 = {
     recordType: "expense_allocation_part",
     messId,
     auditId,
@@ -100,15 +100,13 @@ function makeExpense({ members, count, method, messId, uid, id, auditId, role = 
     actorUid: uid,
     actorRole: role,
     action: "fixed_created",
-    partIndex,
-    allocations: input.allocationSnapshot
-      .slice(partIndex === 0 ? 0 : 4, partIndex === 0 ? 4 : 7)
-      .map((allocation) => ({ ...allocation })),
+    partIndex: 0,
+    allocations: input.allocationSnapshot.map((allocation) => ({ ...allocation })),
     allocationMethod: input.allocationMethod,
     amountCents,
     createdAt: serverTimestamp()
-  });
-  return { expense, audit, part0: part(0), part1: part(1) };
+  };
+  return { expense, audit, part0 };
 }
 
 async function seedFixture(messId, members) {
@@ -138,7 +136,6 @@ async function pairedCreate(db, messId, id, auditId, payload) {
   batch.set(doc(db, `messes/${messId}/expenses/${id}`), payload.expense);
   batch.set(doc(db, `messes/${messId}/membershipAudit/${auditId}`), payload.audit);
   batch.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part0`), payload.part0);
-  batch.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part1`), payload.part1);
   return batch.commit();
 }
 
@@ -147,7 +144,6 @@ async function pairedCreateTransaction(db, messId, id, auditId, payload) {
     transaction.set(doc(db, `messes/${messId}/expenses/${id}`), payload.expense);
     transaction.set(doc(db, `messes/${messId}/membershipAudit/${auditId}`), payload.audit);
     transaction.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part0`), payload.part0);
-    transaction.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part1`), payload.part1);
   }, { maxAttempts: 1 });
 }
 
