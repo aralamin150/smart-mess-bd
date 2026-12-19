@@ -265,3 +265,5 @@ display:none !important;
   .dark-mode .mobile-bottom-link.active{color:#6ee7b7;background:#12352b}
 }
 @media(min-width:768px){.mobile-bottom-nav{display:none!important}}
+
+.dashboard-auth-pending .mobile-bottom-nav{visibility:hidden}
