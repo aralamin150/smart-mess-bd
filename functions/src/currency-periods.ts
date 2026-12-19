@@ -38,7 +38,15 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
   const uid = request.auth.uid;
   const [profileSnap, messSnap] = await Promise.all([db().doc(`users/${uid}`).get(),db().doc(`messes/${messId}`).get()]);
   const p = profileSnap.data(), m = messSnap.data();
-  if (!p || !m || p.messId !== messId || !["active","Active"].includes(String(p.status ?? "active")) || !["manager","admin"].includes(String(p.role))) {
+  const expiry = p?.subscriptionExpiresAt && typeof p.subscriptionExpiresAt.toMillis === "function"
+    ? p.subscriptionExpiresAt.toMillis()
+    : typeof p?.subscriptionExpiresAt === "number" ? p.subscriptionExpiresAt : null;
+  const subscriptionValid = p?.subscriptionStatus === undefined ||
+    ["active","trial","paid"].includes(String(p.subscriptionStatus));
+  if (!p || !m || typeof m.ownerUid !== "string" || p.messId !== messId ||
+      !["active","Active"].includes(String(p.status ?? "active")) ||
+      !subscriptionValid || (expiry !== null && expiry < Date.now()) ||
+      !["manager","admin"].includes(String(p.role))) {
     throw new HttpsError("permission-denied","An active mess manager or admin is required.");
   }
   return {uid,messId,role:String(p.role),name:String(p.username ?? p.name ?? "Manager")};
@@ -72,7 +80,10 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
     }
     if (periodSnap.exists) throw new HttpsError("already-exists","This currency period already exists.");
     const previousCurrency = typeof settings.currencyCode === "string" ? settings.currencyCode : "BDT";
-    const record = {periodId,messId,currencyCode,currencySymbol,countryCode,startDate,endDate:null,status:"open",sequence:Number(settings.currencyVersion ?? 1)+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
+    const currentVersion=Number.isSafeInteger(settings.currencyVersion) && Number(settings.currencyVersion)>=1
+      ? Number(settings.currencyVersion) : 1;
+    if(currentVersion>=10000) throw new HttpsError("failed-precondition","Currency period version limit reached.");
+    const record = {periodId,messId,currencyCode,currencySymbol,countryCode,startDate,endDate:null,status:"open",sequence:currentVersion+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
     tx.create(periodRef,record);
     tx.set(settingsRef,{currencyCode,currency:currencySymbol,countryCode,currencyVersion:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"opened",actorUid:actor.uid,actorRole:actor.role,reason:typeof data.reason==="string"?data.reason.slice(0,500):"New currency period",before:{currencyCode:previousCurrency},after:{currencyCode},createdAt:FieldValue.serverTimestamp()});
