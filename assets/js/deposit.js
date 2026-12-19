@@ -239,6 +239,10 @@ function renderBulkDepositMembers(){
   if(date && !date.value) date.value = new Date().toISOString().slice(0,10);
   const button = document.getElementById("saveBulkDeposits");
   if(button) button.disabled = activeMembers.length === 0 || activeMembers.length > 100;
+  const batchReference = document.getElementById("bulkBatchReference");
+  if(batchReference && !batchReference.value && date?.value){
+    batchReference.value = `BULK-${date.value.replaceAll("-","")}-001`;
+  }
   const status = document.getElementById("bulkDepositStatus");
   if(status && activeMembers.length > 100){
     status.textContent = "Bulk deposit supports up to 100 active members per batch.";
@@ -265,6 +269,9 @@ async function saveBulkDeposits(){
     const {billingMonth} = normalizeExpenseDate(date,date.slice(0,7));
     const note = document.getElementById("bulkDepositNote").value.trim();
     if(!note || note.length > 500) throw new Error("Enter a meaningful bulk payment note.");
+    const batchReference = normalizeFundReference(
+      document.getElementById("bulkBatchReference").value
+    ).toLowerCase();
     const method = document.getElementById("bulkPaymentMethod").value;
     const rows = Array.from(document.querySelectorAll(".bulk-deposit-amount"));
     if(rows.length !== activeMembers.length) throw new Error("Member list changed. Refresh and try again.");
@@ -274,7 +281,7 @@ async function saveBulkDeposits(){
       const amountCents = parseFundAmountToCents(input.value);
       const validatedMember = validateFundDepositMember({...member,messId},messId);
       const reference = normalizeFundReference(
-        `BULK-${date.replaceAll("-","")}-${String(index+1).padStart(3,"0")}-${crypto.randomUUID().slice(0,8)}`
+        `${batchReference}-${String(index+1).padStart(3,"0")}`
       ).toLowerCase();
       const transactionId = makeFundTransactionId("member_deposit",reference);
       const auditId = crypto.randomUUID();
