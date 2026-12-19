@@ -2,14 +2,16 @@ import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { currentMessId, doc, getDoc, serverTimestamp, setDoc } from "../../firebase/tenant-data.js";
 import { canManageExpenses } from "./expense-helpers.mjs";
+import { getCurrencyByCountry, SUPPORTED_CURRENCIES } from "./mess-config-helpers.mjs";
 
 const form = document.getElementById("settingsForm");
 const statusBox = document.getElementById("settingsStatus");
 const saveButton = document.getElementById("saveSettingsButton");
 const languageSelect = document.getElementById("languageSelect");
+let loadedSettings = {};
 const inputs = [
   "messName", "adminName", "contactNumber", "email", "address", "logo",
-  "currency", "buaSalary", "bazaarAlertEnabled", "bazaarMonthlyLimit",
+  "countryCode", "currency", "buaSalary", "bazaarAlertEnabled", "bazaarMonthlyLimit",
   "fundLowAlertEnabled", "fundLowBalanceLimit", "notifyBazarDuty", "notifyBazarExpense", "notifyFundAlerts", "notifyMealReminder", "notifyMonthlyClose", "notifySystem"
 ];
 
@@ -40,7 +42,9 @@ function applySettings(data = {}){
   document.getElementById("email").value = data.email || "";
   document.getElementById("address").value = data.address || "";
   document.getElementById("logo").value = data.logo || "";
-  document.getElementById("currency").value = data.currency || "৳";
+  document.getElementById("countryCode").value = data.countryCode || "BD";
+  document.getElementById("currency").value = data.currencyCode || "BDT";
+  languageSelect.value = data.language || localStorage.getItem("language") || "en";
   document.getElementById("buaSalary").value = data.buaSalary ?? 600;
   document.getElementById("bazaarAlertEnabled").checked = data.bazaarAlertEnabled === true;
   document.getElementById("bazaarMonthlyLimit").value = data.bazaarMonthlyLimit ?? 20000;
@@ -62,7 +66,8 @@ async function initialize(user){
     return;
   }
   const snapshot = await getDoc(doc(db, "settings", "mess_settings"));
-  applySettings(snapshot.exists() ? snapshot.data() : {});
+  loadedSettings = snapshot.exists() ? snapshot.data() : {};
+  applySettings(loadedSettings);
   inputs.forEach((id)=>{document.getElementById(id).disabled = false;});
 }
 
@@ -109,7 +114,24 @@ form.addEventListener("submit", async(event)=>{
       email:value("email"),
       address:value("address"),
       logo,
-      currency:"৳",
+      ...(()=>{
+        const currency = SUPPORTED_CURRENCIES.find((item)=>item.code === value("currency"));
+        const country = value("countryCode");
+        if(!currency || currency.countryCode !== country){
+          throw new Error("Country and currency must match.");
+        }
+        return {
+          countryCode:country,
+          currencyCode:currency.code,
+          currency:currency.symbol,
+          currencyName:currency.name,
+          language:languageSelect.value,
+          currencyVersion:(Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1)
+            + (loadedSettings.currencyCode && loadedSettings.currencyCode !== currency.code ? 1 : 0),
+          ...(loadedSettings.currencyCode && loadedSettings.currencyCode !== currency.code
+            ? {currencyEffectiveAt:serverTimestamp()} : {})
+        };
+      })(),
       buaSalary:nonNegativeAmount("buaSalary", "Monthly cook salary"),
       bazaarAlertEnabled,
       bazaarMonthlyLimit,
@@ -125,7 +147,9 @@ form.addEventListener("submit", async(event)=>{
       updatedAt:serverTimestamp()
     };
     await setDoc(doc(db, "settings", "mess_settings"), settings, {merge:true});
-    showStatus("Settings saved for this mess.", "success");
+    loadedSettings = {...loadedSettings,...settings};
+    localStorage.setItem("language", settings.language);
+    showStatus("Settings saved for this mess. New currency settings apply to the next accounting period; previous amounts are not converted.", "success");
   }catch(error){
     console.error("Settings save failed:", error);
     showStatus(error.message || "Settings could not be saved.", "danger");
@@ -136,8 +160,12 @@ form.addEventListener("submit", async(event)=>{
 
 if(languageSelect){
   languageSelect.value = localStorage.getItem("language") || "en";
-  languageSelect.addEventListener("change", ()=>{
-    localStorage.setItem("language", languageSelect.value);
-    location.reload();
+  document.getElementById("countryCode").addEventListener("change", ()=>{
+    const currency = getCurrencyByCountry(value("countryCode"));
+    if(currency) document.getElementById("currency").value = currency.code;
+  });
+  document.getElementById("currency").addEventListener("change", ()=>{
+    const currency = SUPPORTED_CURRENCIES.find((item)=>item.code === value("currency"));
+    if(currency) document.getElementById("countryCode").value = currency.countryCode;
   });
 }
