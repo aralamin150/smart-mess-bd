@@ -1,7 +1,7 @@
-import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 
-const db = getFirestore();
+const db = () => getFirestore();
 const OPTIONS = { enforceAppCheck: process.env.ENFORCE_APP_CHECK === "true" };
 const CURRENCIES = new Set(["BDT","INR","USD","GBP","AED","SAR","QAR","KWD","OMR","BHD","MYR","SGD","CAD","AUD","EUR","JPY","KRW","TRY","PKR","NPR","LKR","ZAR"]);
 
@@ -21,7 +21,7 @@ function reason(value: unknown): string {
 async function actorFor(request: { auth?: { uid: string; token: Record<string, unknown> } | null }, messId: string): Promise<Actor> {
   if (!request.auth?.uid || request.auth.token.email_verified !== true) throw new HttpsError("unauthenticated","Verified sign-in is required.");
   const uid = request.auth.uid;
-  const [profileSnap, messSnap] = await Promise.all([db.doc(`users/${uid}`).get(),db.doc(`messes/${messId}`).get()]);
+  const [profileSnap, messSnap] = await Promise.all([db().doc(`users/${uid}`).get(),db.doc(`messes/${messId}`).get()]);
   const p = profileSnap.data(), m = messSnap.data();
   if (!p || !m || p.messId !== messId || !["active","Active"].includes(String(p.status ?? "active")) || !["manager","admin"].includes(String(p.role))) {
     throw new HttpsError("permission-denied","An active mess manager or admin is required.");
@@ -44,8 +44,8 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
   const periodId = `cp_${startDate.replaceAll("-","")}_${currencyCode}`;
   const settingsRef = db.doc(`messes/${messId}/settings/mess_settings`);
   const periodRef = db.doc(`messes/${messId}/currencyPeriods/${periodId}`);
-  const auditRef = db.collection(`messes/${messId}/currencyPeriodAudit`).doc();
-  return db.runTransaction(async tx => {
+  const auditRef = db().collection(`messes/${messId}/currencyPeriodAudit`).doc();
+  return db().runTransaction(async tx => {
     const [settingsSnap,periodSnap] = await Promise.all([tx.get(settingsRef),tx.get(periodRef)]);
     const settings = settingsSnap.data() ?? {};
     const activeId = settings.activeCurrencyPeriodId;
@@ -72,7 +72,11 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
     const period=periodSnap.data()!;
     if(period.status!=="open") throw new HttpsError("failed-precondition","Only an open currency period can be closed.");
     if(settingsSnap.data()?.activeCurrencyPeriodId!==periodId) throw new HttpsError("failed-precondition","This is not the active currency period.");
-    tx.update(periodRef,{status:"closed",endDate:typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10),closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,closedByName:actor.name,closeReason});
+    const endDate=typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10);
+    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) ||
+      new Date(endDate+"T00:00:00Z").toISOString().slice(0,10)!==endDate ||
+      endDate < String(period.startDate)) throw new HttpsError("invalid-argument","A valid end date on or after the period start is required.");
+    tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,closedByName:actor.name,closeReason});
     tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,reason:closeReason,before:{status:"open"},after:{status:"closed"},createdAt:FieldValue.serverTimestamp()});
     return {periodId,status:"closed"};
