@@ -667,10 +667,7 @@ service cloud.firestore {
         && (request.resource.data.after == null || request.resource.data.after is map)
         && (request.resource.data.reason == null || request.resource.data.reason is string)
         && request.resource.data.createdAt == request.time
-        && (
-          !(request.resource.data.action in ['fixed_created', 'fixed_restored'])
-          || fixedExpenseAuditAllocationsValid(messId, auditId, request.resource.data)
-        );
+        ;
     }
 
     function isManagerFundAudit(messId) {
@@ -1123,19 +1120,6 @@ service cloud.firestore {
         && validAllocationAt(messId, expense, 6);
     }
 
-    // The immutable audit record validates every allocation against a member
-    // in this Mess. The expense and audit are committed atomically.
-    function fixedExpenseAuditAllocationsValid(messId, auditId, audit) {
-      let path = expensePath(messId, audit.recordId);
-      let expense = getAfter(path).data;
-      return existsAfter(path)
-        && expense is map
-        && expense.messId == messId
-        && expense.expenseType == 'fixed'
-        && expense.lastAuditId == auditId
-        && fixedAllocationAmountsValid(messId, expense);
-    }
-
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
       return expense.keys().hasOnly([
           'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
@@ -1217,6 +1201,13 @@ service cloud.firestore {
       return canManageMess(messId)
         && audit is map
         && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
+        && fixedAllocationAmountsValid(messId, expense)
+        && audit.after.amountCents == expense.amountCents
+        && audit.after.category == expense.category
+        && audit.after.status == expense.status
+        && audit.after.paymentSource == expense.paymentSource
+        && audit.after.allocationMethod == expense.allocationMethod
+        && audit.after.allocationSnapshot == expense.allocationSnapshot
         && (
           (
             audit.action == 'fixed_created'
