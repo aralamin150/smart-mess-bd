@@ -2102,14 +2102,26 @@ service cloud.firestore {
           && data.updatedAt == request.time;
       }
 
+      function managerSafeMessSettingsUpdate() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'bazaarAlertEnabled', 'fundLowAlertEnabled',
+          'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+          'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+          'updatedBy', 'updatedAt'
+        ]);
+      }
+
       match /settings/mess_settings {
-        // Initial signup uses a dedicated atomic provisioning flow. Later
-        // reads are tenant-scoped and edits are manager-validated.
+        // Admin owns identity, currency, language and financial configuration.
+        // Managers may only adjust notification preferences.
         allow read: if belongsToMess(messId);
         allow create: if isNewManagerSignup(messId)
-          || (canManageMess(messId) && validMessSettings(request.resource.data));
-        allow update: if canManageMess(messId)
-          && validMessSettings(request.resource.data);
+          || (isAdminOf(messId) && validMessSettings(request.resource.data));
+        allow update: if isAdminOf(messId)
+          ? validMessSettings(request.resource.data)
+          : canManageMess(messId)
+            && managerSafeMessSettingsUpdate()
+            && validMessSettings(request.resource.data);
       }
       // Other settings documents retain the ordinary tenant policy; the
       // canonical mess_settings document is governed only by its strict rule.
@@ -2188,10 +2200,12 @@ service cloud.firestore {
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow update: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || isAdminOf(messId))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow delete: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || isAdminOf(messId))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
       }
 
