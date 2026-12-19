@@ -120,6 +120,8 @@ form.addEventListener("submit", async(event)=>{
         if(!currency || currency.countryCode !== country){
           throw new Error("Country and currency must match.");
         }
+        const previousCurrencyCode = loadedSettings.currencyCode || "BDT";
+        const currencyChanged = previousCurrencyCode !== currency.code;
         return {
           countryCode:country,
           currencyCode:currency.code,
@@ -127,9 +129,8 @@ form.addEventListener("submit", async(event)=>{
           currencyName:currency.name,
           language:languageSelect.value,
           currencyVersion:(Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1)
-            + (loadedSettings.currencyCode && loadedSettings.currencyCode !== currency.code ? 1 : 0),
-          ...(loadedSettings.currencyCode && loadedSettings.currencyCode !== currency.code
-            ? {currencyEffectiveAt:serverTimestamp()} : {})
+            + (currencyChanged ? 1 : 0),
+          ...(currencyChanged ? {currencyEffectiveAt:serverTimestamp()} : {})
         };
       })(),
       buaSalary:nonNegativeAmount("buaSalary", "Monthly cook salary"),
