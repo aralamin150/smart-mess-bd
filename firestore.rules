@@ -1121,7 +1121,8 @@ service cloud.firestore {
         && expense is map
         && expense.messId == messId
         && expense.expenseType == 'fixed'
-        && expense.lastAuditId == auditId;
+        && expense.lastAuditId == auditId
+        && fixedAllocationAmountsValid(expense);
     }
 
     function fixedAllocationPartsPresent(messId, auditId) {
@@ -1279,7 +1280,6 @@ service cloud.firestore {
             && expense.voidReason.size() <= 500
         )
         && expense.lastAuditId is string
-        && fixedAllocationAmountsValid(expense)
         && (
           (
             expense.paymentSource == 'mess_fund'
