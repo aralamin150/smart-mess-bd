@@ -653,7 +653,7 @@ currentDue,
 
 mealRateCents,
 
-cashBalance
+cashBalance: cashBalanceDisplay
 
 });
 
