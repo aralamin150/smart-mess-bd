@@ -22,7 +22,7 @@ const scripts = [
   "monthly-close-store.mjs", "monthly-close.js", "notifications.js", "offline-queue.js", "pwa-register.js", "password-reset-helpers.mjs",
   "personal-expense-settings.js", "profit-loss.js", "receipt.js", "report-branding.js",
   "report-dashboard.js", "report-export.js", "report-helpers.mjs", "reports.js", "room-report.js",
-  "security.js", "settings.js", "sidebar.js", "subscription.js", "tenant-transaction.mjs", "toast.js", "users.js"
+  "security.js", "settings.js", "sidebar.js", "subscription.js", "tenant-transaction.mjs", "toast.js", "users.js", "currency-display.js"
 ];
 
 const publicFiles = [
@@ -71,6 +71,9 @@ for (const filename of publicFiles.filter((name) => name.endsWith(".html"))) {
   }
   if (!html.includes("/assets/js/pwa-register.js")) {
     html = html.replace("</body>", '  <script src="/assets/js/pwa-register.js"></script>\n</body>');
+  }
+  if (!html.includes("/assets/js/currency-display.js")) {
+    html = html.replace("</body>", '  <script type="module" src="/assets/js/currency-display.js"></script>\n</body>');
   }
   writeFileSync(output, html);
 }
