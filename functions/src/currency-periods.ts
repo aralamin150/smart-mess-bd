@@ -1,0 +1,99 @@
+import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+
+const db = getFirestore();
+const OPTIONS = { enforceAppCheck: process.env.ENFORCE_APP_CHECK === "true" };
+const CURRENCIES = new Set(["BDT","INR","USD","GBP","AED","SAR","QAR","KWD","OMR","BHD","MYR","SGD","CAD","AUD","EUR","JPY","KRW","TRY","PKR","NPR","LKR","ZAR"]);
+
+type Actor = { uid: string; messId: string; role: string; name: string };
+function input(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpsError("invalid-argument","Request must be an object.");
+  return value as Record<string, unknown>;
+}
+function id(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(value)) throw new HttpsError("invalid-argument",field+" is invalid.");
+  return value;
+}
+function reason(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length < 8 || value.length > 500) throw new HttpsError("invalid-argument","A reason of at least 8 characters is required.");
+  return value.trim();
+}
+async function actorFor(request: { auth?: { uid: string; token: Record<string, unknown> } | null }, messId: string): Promise<Actor> {
+  if (!request.auth?.uid || request.auth.token.email_verified !== true) throw new HttpsError("unauthenticated","Verified sign-in is required.");
+  const uid = request.auth.uid;
+  const [profileSnap, messSnap] = await Promise.all([db.doc(`users/${uid}`).get(),db.doc(`messes/${messId}`).get()]);
+  const p = profileSnap.data(), m = messSnap.data();
+  if (!p || !m || p.messId !== messId || !["active","Active"].includes(String(p.status ?? "active")) || !["manager","admin"].includes(String(p.role))) {
+    throw new HttpsError("permission-denied","An active mess manager or admin is required.");
+  }
+  return {uid,messId,role:String(p.role),name:String(p.username ?? p.name ?? "Manager")};
+}
+function currencyData(data: Record<string, unknown>) {
+  const currencyCode = data.currencyCode;
+  if (typeof currencyCode !== "string" || !CURRENCIES.has(currencyCode)) throw new HttpsError("invalid-argument","Unsupported currency code.");
+  const startDate = data.startDate;
+  if (typeof startDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || Number.isNaN(Date.parse(startDate+"T00:00:00Z"))) throw new HttpsError("invalid-argument","A valid period start date is required.");
+  const currencySymbol = typeof data.currencySymbol === "string" ? data.currencySymbol.trim() : "";
+  if (!currencySymbol || currencySymbol.length > 8) throw new HttpsError("invalid-argument","A valid currency symbol is required.");
+  return {currencyCode,currencySymbol,startDate};
+}
+
+export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
+  const data = input(request.data), messId = id(data.messId,"messId"), actor = await actorFor(request,messId);
+  const {currencyCode,currencySymbol,startDate} = currencyData(data);
+  const periodId = `cp_${startDate.replaceAll("-","")}_${currencyCode}`;
+  const settingsRef = db.doc(`messes/${messId}/settings/mess_settings`);
+  const periodRef = db.doc(`messes/${messId}/currencyPeriods/${periodId}`);
+  const auditRef = db.collection(`messes/${messId}/currencyPeriodAudit`).doc();
+  return db.runTransaction(async tx => {
+    const [settingsSnap,periodSnap] = await Promise.all([tx.get(settingsRef),tx.get(periodRef)]);
+    const settings = settingsSnap.data() ?? {};
+    const activeId = settings.activeCurrencyPeriodId;
+    if (activeId) {
+      const activeSnap = await tx.get(db.doc(`messes/${messId}/currencyPeriods/${String(activeId)}`));
+      if (activeSnap.exists && activeSnap.data()?.status === "open") throw new HttpsError("failed-precondition","Close the active currency period before opening another.");
+    }
+    if (periodSnap.exists) throw new HttpsError("already-exists","This currency period already exists.");
+    const previousCurrency = typeof settings.currencyCode === "string" ? settings.currencyCode : "BDT";
+    const record = {periodId,messId,currencyCode,currencySymbol,startDate,endDate:null,status:"open",sequence:Number(settings.currencyVersion ?? 1)+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
+    tx.create(periodRef,record);
+    tx.set(settingsRef,{currencyCode,currency:currencySymbol,currencyVersion:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.create(auditRef,{messId,periodId,action:"opened",actorUid:actor.uid,actorRole:actor.role,reason:typeof data.reason==="string"?data.reason.slice(0,500):"New currency period",before:{currencyCode:previousCurrency},after:{currencyCode},createdAt:FieldValue.serverTimestamp()});
+    return {periodId,currencyCode,status:"open"};
+  });
+});
+
+export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
+  const data=input(request.data), messId=id(data.messId,"messId"), periodId=id(data.periodId,"periodId"), actor=await actorFor(request,messId), closeReason=reason(data.reason);
+  const periodRef=db.doc(`messes/${messId}/currencyPeriods/${periodId}`), settingsRef=db.doc(`messes/${messId}/settings/mess_settings`), auditRef=db.collection(`messes/${messId}/currencyPeriodAudit`).doc();
+  return db.runTransaction(async tx=>{
+    const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
+    if(!periodSnap.exists) throw new HttpsError("not-found","Currency period not found.");
+    const period=periodSnap.data()!;
+    if(period.status!=="open") throw new HttpsError("failed-precondition","Only an open currency period can be closed.");
+    if(settingsSnap.data()?.activeCurrencyPeriodId!==periodId) throw new HttpsError("failed-precondition","This is not the active currency period.");
+    tx.update(periodRef,{status:"closed",endDate:typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10),closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,closedByName:actor.name,closeReason});
+    tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,reason:closeReason,before:{status:"open"},after:{status:"closed"},createdAt:FieldValue.serverTimestamp()});
+    return {periodId,status:"closed"};
+  });
+});
+
+export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
+  const data=input(request.data), messId=id(data.messId,"messId"), periodId=id(data.periodId,"periodId"), actor=await actorFor(request,messId), reopenReason=reason(data.reason);
+  const periodRef=db.doc(`messes/${messId}/currencyPeriods/${periodId}`), settingsRef=db.doc(`messes/${messId}/settings/mess_settings`), auditRef=db.collection(`messes/${messId}/currencyPeriodAudit`).doc();
+  return db.runTransaction(async tx=>{
+    const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
+    if(!periodSnap.exists) throw new HttpsError("not-found","Currency period not found.");
+    if(periodSnap.data()?.status!=="closed") throw new HttpsError("failed-precondition","Only a closed period can be reopened.");
+    const activeId=settingsSnap.data()?.activeCurrencyPeriodId;
+    if(activeId) {
+      const activeSnap=await tx.get(db.doc(`messes/${messId}/currencyPeriods/${String(activeId)}`));
+      if(activeSnap.exists && activeSnap.data()?.status==="open") throw new HttpsError("failed-precondition","Close the current period before reopening another.");
+    }
+    tx.update(periodRef,{status:"open",endDate:null,reopenedAt:FieldValue.serverTimestamp(),reopenedBy:actor.uid,reopenReason});
+    tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,currencyVersion:periodSnap.data()?.sequence,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.create(auditRef,{messId,periodId,action:"reopened",actorUid:actor.uid,actorRole:actor.role,reason:reopenReason,before:{status:"closed"},after:{status:"open"},createdAt:FieldValue.serverTimestamp()});
+    return {periodId,status:"open"};
+  });
+});
