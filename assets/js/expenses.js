@@ -619,8 +619,10 @@ const filter =
 filterExpenseDate.value;
 
 lastFilteredBazaarBills = bills.filter((expense)=>{
-  const matchesSearch = !search || [expense.member,expense.title,expense.category]
-    .some((value)=>String(value || "").toLowerCase().includes(search));
+  const matchesSearch = !search || [
+    expense.member,expense.title,expense.category,
+    ...(Array.isArray(expense.items) ? expense.items.map((item)=>item.name) : [])
+  ].some((value)=>String(value || "").toLowerCase().includes(search));
   const matchesDate = !filter || expense.date === filter;
   return matchesSearch && matchesDate && expense.category === "Bazaar";
 });
@@ -633,7 +635,8 @@ if(
 
 search &&
 
-![expense.member, expense.title, expense.category]
+![expense.member, expense.title, expense.category,
+    ...(Array.isArray(expense.items) ? expense.items.map((item)=>item.name) : [])]
 .some((value)=>String(value || "").toLowerCase().includes(
 search
 ))
