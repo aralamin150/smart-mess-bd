@@ -3,7 +3,16 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 
 const db = () => getFirestore();
 const OPTIONS = { enforceAppCheck: process.env.ENFORCE_APP_CHECK === "true" };
-const CURRENCIES = new Set(["BDT","INR","USD","GBP","AED","SAR","QAR","KWD","OMR","BHD","MYR","SGD","CAD","AUD","EUR","JPY","KRW","TRY","PKR","NPR","LKR","ZAR"]);
+const CURRENCIES: Record<string,{countryCode:string;symbol:string}> = {
+  BDT:{countryCode:"BD",symbol:"৳"},INR:{countryCode:"IN",symbol:"₹"},USD:{countryCode:"US",symbol:"$"},
+  GBP:{countryCode:"GB",symbol:"£"},AED:{countryCode:"AE",symbol:"د.إ"},SAR:{countryCode:"SA",symbol:"﷼"},
+  QAR:{countryCode:"QA",symbol:"ر.ق"},KWD:{countryCode:"KW",symbol:"د.ك"},OMR:{countryCode:"OM",symbol:"ر.ع."},
+  BHD:{countryCode:"BH",symbol:"د.ب"},MYR:{countryCode:"MY",symbol:"RM"},SGD:{countryCode:"SG",symbol:"S$"},
+  CAD:{countryCode:"CA",symbol:"C$"},AUD:{countryCode:"AU",symbol:"A$"},EUR:{countryCode:"EU",symbol:"€"},
+  JPY:{countryCode:"JP",symbol:"¥"},KRW:{countryCode:"KR",symbol:"₩"},TRY:{countryCode:"TR",symbol:"₺"},
+  PKR:{countryCode:"PK",symbol:"₨"},NPR:{countryCode:"NP",symbol:"रू"},LKR:{countryCode:"LK",symbol:"Rs"},
+  ZAR:{countryCode:"ZA",symbol:"R"}
+};
 
 type Actor = { uid: string; messId: string; role: string; name: string };
 function input(value: unknown): Record<string, unknown> {
@@ -36,17 +45,19 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
 }
 function currencyData(data: Record<string, unknown>) {
   const currencyCode = data.currencyCode;
-  if (typeof currencyCode !== "string" || !CURRENCIES.has(currencyCode)) throw new HttpsError("invalid-argument","Unsupported currency code.");
+  const currency = typeof currencyCode === "string" ? CURRENCIES[currencyCode] : undefined;
+  if (!currency) throw new HttpsError("invalid-argument","Unsupported currency code.");
+  if (data.countryCode !== currency.countryCode) throw new HttpsError("invalid-argument","Country and currency do not match.");
   const startDate = data.startDate;
   if (!isValidIsoDate(startDate) || startDate > new Date().toISOString().slice(0,10)) throw new HttpsError("invalid-argument","A valid start date not later than today is required.");
   const currencySymbol = typeof data.currencySymbol === "string" ? data.currencySymbol.trim() : "";
-  if (!currencySymbol || currencySymbol.length > 8) throw new HttpsError("invalid-argument","A valid currency symbol is required.");
-  return {currencyCode,currencySymbol,startDate};
+  if (currencySymbol !== currency.symbol) throw new HttpsError("invalid-argument","Currency symbol does not match the selected currency.");
+  return {currencyCode,currencySymbol,countryCode:currency.countryCode,startDate};
 }
 
 export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
   const data = input(request.data), messId = id(data.messId,"messId"), actor = await actorFor(request,messId);
-  const {currencyCode,currencySymbol,startDate} = currencyData(data);
+  const {currencyCode,currencySymbol,countryCode,startDate} = currencyData(data);
   const periodId = `cp_${startDate.replaceAll("-","")}_${currencyCode}`;
   const settingsRef = db().doc(`messes/${messId}/settings/mess_settings`);
   const periodRef = db().doc(`messes/${messId}/currencyPeriods/${periodId}`);
@@ -61,9 +72,9 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
     }
     if (periodSnap.exists) throw new HttpsError("already-exists","This currency period already exists.");
     const previousCurrency = typeof settings.currencyCode === "string" ? settings.currencyCode : "BDT";
-    const record = {periodId,messId,currencyCode,currencySymbol,startDate,endDate:null,status:"open",sequence:Number(settings.currencyVersion ?? 1)+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
+    const record = {periodId,messId,currencyCode,currencySymbol,countryCode,startDate,endDate:null,status:"open",sequence:Number(settings.currencyVersion ?? 1)+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
     tx.create(periodRef,record);
-    tx.set(settingsRef,{currencyCode,currency:currencySymbol,currencyVersion:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.set(settingsRef,{currencyCode,currency:currencySymbol,countryCode,currencyVersion:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"opened",actorUid:actor.uid,actorRole:actor.role,reason:typeof data.reason==="string"?data.reason.slice(0,500):"New currency period",before:{currencyCode:previousCurrency},after:{currencyCode},createdAt:FieldValue.serverTimestamp()});
     return {periodId,currencyCode,status:"open"};
   });
@@ -100,7 +111,7 @@ export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
       if(activeSnap.exists && activeSnap.data()?.status==="open") throw new HttpsError("failed-precondition","Close the current period before reopening another.");
     }
     tx.update(periodRef,{status:"open",endDate:null,reopenedAt:FieldValue.serverTimestamp(),reopenedBy:actor.uid,reopenReason});
-    tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,currencyVersion:periodSnap.data()?.sequence,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,countryCode:periodSnap.data()?.countryCode,currencyVersion:periodSnap.data()?.sequence,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"reopened",actorUid:actor.uid,actorRole:actor.role,reason:reopenReason,before:{status:"closed"},after:{status:"open"},createdAt:FieldValue.serverTimestamp()});
     return {periodId,status:"open"};
   });
