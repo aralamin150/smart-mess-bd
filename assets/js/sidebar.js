@@ -68,9 +68,41 @@
     item.append(link);
     links.append(item);
   }
+  const bottomNav = document.createElement('nav');
+  bottomNav.className = 'mobile-bottom-nav';
+  bottomNav.setAttribute('aria-label', 'Quick navigation');
+  const bottomItems = [
+    ['⌂', 'Home', 'dashboard.html'],
+    ['🍛', 'Meals', 'pages/meals/meals.html'],
+    ['🛒', 'Bazar', 'pages/bazar-duty/bazar-duty.html'],
+    ['৳', 'Deposit', 'pages/deposits/deposit.html']
+  ];
+  for(const [icon, label, path] of bottomItems){
+    const link = document.createElement('a');
+    link.className = 'mobile-bottom-link';
+    link.href = new URL(path, appRoot);
+    const glyph = document.createElement('span');
+    glyph.className = 'mobile-bottom-icon';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = icon;
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    link.append(glyph, caption);
+    if(link.pathname === location.pathname){
+      link.classList.add('active');
+      link.setAttribute('aria-current', 'page');
+    }
+    bottomNav.append(link);
+  }
+  const moreButton = document.createElement('button');
+  moreButton.type = 'button';
+  moreButton.className = 'mobile-bottom-link mobile-bottom-more';
+  moreButton.innerHTML = '<span class="mobile-bottom-icon" aria-hidden="true">☰</span><span>More</span>';
+  bottomNav.append(moreButton);
+
   document.body.prepend(header, sidebar);
 
-  const menuButton = header.querySelector('button');
+  document.body.append(bottomNav);\n\n  const menuButton = header.querySelector('button');
   const closeButton = sidebar.querySelector('button');
   function setMenuOpen(open){
     if(open){
@@ -90,7 +122,7 @@
     }
   }
 
-  menuButton.addEventListener('click', ()=>setMenuOpen(true));
+  menuButton.addEventListener('click', ()=>setMenuOpen(true));\n  moreButton.addEventListener('click', ()=>setMenuOpen(true));
   closeButton.addEventListener('click', ()=>setMenuOpen(false));
   sidebar.addEventListener('cancel', (event)=>{
     event.preventDefault();
