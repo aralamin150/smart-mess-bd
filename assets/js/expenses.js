@@ -22,6 +22,7 @@ serverTimestamp,
 currentMessId
 }
 from "../../firebase/tenant-data.js";
+import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   assertVoidReason,
   canManageExpenses,
@@ -122,6 +123,7 @@ document.getElementById(
 let bazaarItems = [];
 
 let lastFilteredBazaarBills = [];
+let stopBazaarRealtime = null;
 let editBillId = null;
 let editedBill = null;
 let savingBill = false;
@@ -427,7 +429,11 @@ void (async()=>{
   }catch(error){
     if(canWriteMarket) console.error("Bazaar member list failed", error);
   }
-  await loadExpenses();
+  if(!stopBazaarRealtime){
+    stopBazaarRealtime = onSnapshot(collection(db,"expenses"),()=>{
+      loadExpenses().catch((error)=>console.error("Realtime Bazaar refresh failed:",error));
+    },(error)=>console.error("Bazaar realtime listener failed:",error));
+  }
 })();
 
 /* ===========================================
