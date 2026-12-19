@@ -736,6 +736,15 @@ function renderCategoryManagement(){
     const name = document.createElement("strong");
     name.className = "me-auto";
     name.textContent = category.name + (category.type === "fixed" ? " · Mess" : " · Personal");
+    if(!category.active){
+      const archived = document.createElement("span");
+      archived.className = "badge text-bg-secondary";
+      archived.textContent = "Deleted · history retained";
+      row.append(name,archived);
+      list.appendChild(row);
+      category.history.forEach((entry)=>events.push({category:category.name,...entry}));
+      return;
+    }
     const rename = document.createElement("input");
     rename.className = "form-control form-control-sm";
     rename.style.maxWidth = "220px";
@@ -766,7 +775,9 @@ function renderCategoryManagement(){
             ...fixed.docs.map((item)=>item.data()).filter((item)=>item.expenseType === "fixed"),
             ...personal.docs.map((item)=>item.data())
           ].filter((item)=>names.has(String(item.category || "").toLocaleLowerCase())).length;
-          const next = deleteExpenseCategory(categoryRegistry,category.id,{usageCount});
+          const next = deleteExpenseCategory(categoryRegistry,category.id,{
+            usageCount,actorUid:auth.currentUser.uid,at:new Date().toISOString()
+          });
           await persistCategoryRegistry(next,"expense_category_archived",category.id,
             {name:category.name},{deleted:true});
           await loadCategoryRegistry();
