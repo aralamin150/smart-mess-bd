@@ -31,3 +31,4 @@ jobs:
       - run: npm run test:backend
       - run: npm run test:rules:emulator
       - run: git diff --check
+      - run: npm run prepare:hosting
