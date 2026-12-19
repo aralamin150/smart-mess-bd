@@ -58,7 +58,7 @@ test("Mess settings are tenant-readable and active-manager writable with a stric
   }));
   await assertSucceeds(updateDoc(managerRef, {
     countryCode: "AE", currencyCode: "AED", currency: "د.إ",
-    currencyName: "UAE Dirham", language: "ar", currencyVersion: 2,
+    currencyName: "UAE Dirham", language: "bn", currencyVersion: 2,
     currencyEffectiveAt: serverTimestamp(),
     updatedBy: "manager", updatedAt: serverTimestamp()
   }));
