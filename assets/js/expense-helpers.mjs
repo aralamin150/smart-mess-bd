@@ -1,4 +1,5 @@
 export const FIXED_EXPENSE_CATEGORIES = Object.freeze([
+  "Food Expense",
   "House Rent",
   "Electricity",
   "Gas",
@@ -201,7 +202,7 @@ export function normalizeExpenseDate(date, billingMonth){
   return { date, billingMonth };
 }
 
-export function assertFixedExpenseInput(input, tenantMembers, allocatedAt){
+export function assertFixedExpenseInput(input, tenantMembers, allocatedAt, allowedCategories = FIXED_EXPENSE_CATEGORIES){
   if(!input || typeof input !== "object"){
     throw new Error("Fixed expense details are required");
   }
@@ -209,7 +210,7 @@ export function assertFixedExpenseInput(input, tenantMembers, allocatedAt){
   if(!title || title.length > 120){
     throw new Error("Enter an expense title up to 120 characters");
   }
-  if(!FIXED_EXPENSE_CATEGORIES.includes(input.category)){
+  if(!Array.isArray(allowedCategories) || !allowedCategories.includes(input.category)){
     throw new Error("Select a valid fixed expense category");
   }
   const amountCents = Number.isSafeInteger(input.amountCents)
@@ -276,7 +277,7 @@ export function assertFixedExpenseInput(input, tenantMembers, allocatedAt){
   };
 }
 
-export function assertPersonalExpenseInput(input, tenantMembers){
+export function assertPersonalExpenseInput(input, tenantMembers, allowedCategories = PERSONAL_EXPENSE_CATEGORIES){
   if(!input || typeof input !== "object"){
     throw new Error("Personal expense details are required");
   }
@@ -284,7 +285,7 @@ export function assertPersonalExpenseInput(input, tenantMembers){
   if(!title || title.length > 120){
     throw new Error("Enter an expense title up to 120 characters");
   }
-  if(!PERSONAL_EXPENSE_CATEGORIES.includes(input.category)){
+  if(!Array.isArray(allowedCategories) || !allowedCategories.includes(input.category)){
     throw new Error("Select a valid personal expense category");
   }
   const amountCents = Number.isSafeInteger(input.amountCents)
