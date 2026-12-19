@@ -196,6 +196,7 @@ depositMembers.forEach((member)=>{
     option.disabled = !["Active", "active"].includes(member.status);
     memberName.appendChild(option);
   });
+  renderBulkDepositMembers();
 
 }catch(error){
 
@@ -210,6 +211,160 @@ alert(
 }
 
 }
+
+function renderBulkDepositMembers(){
+  const body = document.getElementById("bulkDepositMembers");
+  if(!body) return;
+  body.replaceChildren();
+  const activeMembers = depositMembers.filter((member)=>["Active","active"].includes(member.status));
+  activeMembers.forEach((member)=>{
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = member.name || "Unnamed member";
+    const amountCell = document.createElement("td");
+    const amount = document.createElement("input");
+    amount.type = "number";
+    amount.min = "0.01";
+    amount.step = "0.01";
+    amount.required = true;
+    amount.className = "form-control form-control-sm bulk-deposit-amount";
+    amount.dataset.memberId = member.id;
+    amount.placeholder = "Amount received";
+    amountCell.appendChild(amount);
+    row.append(name,amountCell);
+    body.appendChild(row);
+  });
+  const date = document.getElementById("bulkDepositDate");
+  if(date && !date.value) date.value = new Date().toISOString().slice(0,10);
+  const button = document.getElementById("saveBulkDeposits");
+  if(button) button.disabled = activeMembers.length === 0 || activeMembers.length > 100;
+  const status = document.getElementById("bulkDepositStatus");
+  if(status && activeMembers.length > 100){
+    status.textContent = "Bulk deposit supports up to 100 active members per batch.";
+  }
+}
+
+async function saveBulkDeposits(){
+  const button = document.getElementById("saveBulkDeposits");
+  const status = document.getElementById("bulkDepositStatus");
+  if(!button || depositBusy) return;
+  depositBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving all member deposits…";
+  try{
+    const {user,messId,profile} = await requireFundManager();
+    const activeMembers = depositMembers.filter((member)=>["Active","active"].includes(member.status));
+    if(!activeMembers.length || activeMembers.length > 100){
+      throw new Error("Bulk deposit requires 1–100 active members.");
+    }
+    if(!document.getElementById("bulkDepositConfirmed").checked){
+      throw new Error("Confirm that all entered amounts were actually received.");
+    }
+    const date = document.getElementById("bulkDepositDate").value;
+    const {billingMonth} = normalizeExpenseDate(date,date.slice(0,7));
+    const note = document.getElementById("bulkDepositNote").value.trim();
+    if(!note || note.length > 500) throw new Error("Enter a meaningful bulk payment note.");
+    const method = document.getElementById("bulkPaymentMethod").value;
+    const rows = Array.from(document.querySelectorAll(".bulk-deposit-amount"));
+    if(rows.length !== activeMembers.length) throw new Error("Member list changed. Refresh and try again.");
+    const plans = activeMembers.map((member)=>{
+      const input = rows.find((item)=>item.dataset.memberId === member.id);
+      if(!input) throw new Error("An active member is missing from the bulk form.");
+      const amountCents = parseFundAmountToCents(input.value);
+      const validatedMember = validateFundDepositMember({...member,messId},messId);
+      const reference = normalizeFundReference(
+        `BULK-${date.replaceAll("-","")}-${member.id.slice(0,8)}-${crypto.randomUUID().slice(0,8)}`
+      ).toLowerCase();
+      const transactionId = makeFundTransactionId("member_deposit",reference);
+      const auditId = crypto.randomUUID();
+      return {member:validatedMember,amountCents,reference,transactionId,auditId};
+    });
+    const openingRef = doc(db,"fundTransactions","opening_balance");
+    await runTransaction(db,async(transaction)=>{
+      const opening = await transaction.get(openingRef);
+      if(!opening.exists()) throw new Error("Register a verified opening balance before accepting Fund deposits.");
+      const snapshots = await Promise.all(plans.map(async(plan)=>{
+        const memberRef = doc(db,"members",plan.member.id);
+        const depositRef = doc(db,"deposits",plan.transactionId);
+        const fundRef = doc(db,"fundTransactions",plan.transactionId);
+        const [memberDoc,depositDoc,fundDoc] = await Promise.all([
+          transaction.get(memberRef),transaction.get(depositRef),transaction.get(fundRef)
+        ]);
+        return {plan,memberRef,memberDoc,depositRef,depositDoc,fundRef,fundDoc};
+      }));
+      for(const item of snapshots){
+        if(item.depositDoc.exists() || item.fundDoc.exists()){
+          throw new Error("A generated bulk deposit reference already exists. Refresh and retry.");
+        }
+        if(!item.memberDoc.exists()) throw new Error("A member record no longer exists.");
+        const liveMember = validateFundDepositMember({
+          id:item.plan.member.id,
+          name:item.memberDoc.data().name,
+          status:item.memberDoc.data().status,
+          messId
+        },messId);
+        if(liveMember.name !== item.plan.member.name){
+          throw new Error("Member details changed. Refresh the member list and retry.");
+        }
+      }
+      for(const item of snapshots){
+        const {plan,memberDoc,memberRef,depositRef,fundRef} = item;
+        const currentAdvance = parseFundAmountToCents(
+          String(memberDoc.data().advance || 0),{allowZero:true}
+        );
+        const nextAdvance = currentAdvance + plan.amountCents;
+        if(!Number.isSafeInteger(nextAdvance)) throw new Error("A member advance exceeds the supported financial range.");
+        const depositData = {
+          messId,member:plan.member.name,memberId:plan.member.id,
+          amount:plan.amountCents/100,amountCents:plan.amountCents,
+          method,trxId:plan.reference,receiptNo:`RCT-${plan.reference}`,
+          note,date,month:billingMonth,billingMonth,
+          status:"PAID",fundTransactionId:plan.transactionId,
+          createdBy:user.uid,createdAt:serverTimestamp()
+        };
+        const fundTransaction = buildFundTransaction({
+          messId,type:"member_deposit",amountCents:plan.amountCents,date,
+          createdBy:user.uid,
+          createdByName:profile.username || profile.name || user.email || user.uid,
+          description:`${note} — ${plan.member.name}`,
+          reference:plan.reference,relatedType:"deposit",
+          relatedRecordId:plan.transactionId,member:plan.member,
+          auditId:plan.auditId,createdAt:serverTimestamp(),confirmedActual:true
+        });
+        transaction.set(depositRef,depositData);
+        transaction.set(fundRef,fundTransaction);
+        transaction.set(doc(db,"membershipAudit",plan.auditId),{
+          recordType:"fund",messId,actorUid:user.uid,actorRole:profile.role,
+          recordId:plan.transactionId,action:"fund_member_deposit",
+          before:null,
+          after:{
+            type:"member_deposit",amountCents:plan.amountCents,direction:"inflow",
+            memberId:plan.member.id,memberName:plan.member.name,
+            reference:plan.reference,relatedRecordId:plan.transactionId
+          },
+          reason:"Bulk deposit: manager confirmed actual funds received.",
+          createdAt:serverTimestamp()
+        });
+        transaction.update(memberRef,{advance:nextAdvance/100});
+      }
+    });
+    document.querySelectorAll(".bulk-deposit-amount").forEach((input)=>{input.value="";});
+    document.getElementById("bulkDepositNote").value = "";
+    document.getElementById("bulkDepositConfirmed").checked = false;
+    status.textContent = `Successfully posted ${plans.length} deposits. All records were committed atomically.`;
+    await loadMembers();
+    await loadDeposits();
+    window.dispatchEvent(new CustomEvent("fund-data-changed"));
+  }catch(error){
+    console.error("Bulk deposit failed:",error);
+    status.textContent = error.message || "Bulk deposit failed. No partial batch was posted.";
+  }finally{
+    depositBusy = false;
+    button.disabled = false;
+  }
+}
+
+document.getElementById("saveBulkDeposits")?.addEventListener("click",saveBulkDeposits);
 
 // ==========================
 // SAVE DEPOSIT
