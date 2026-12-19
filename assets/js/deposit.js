@@ -1168,5 +1168,7 @@ userRole === "viewer"
     document.querySelector(
     "#depositForm"
     ).style.display = "none";
+    const bulkPanel = document.getElementById("bulkDepositPanel");
+    if(bulkPanel) bulkPanel.hidden = true;
 
 }
