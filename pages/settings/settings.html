@@ -17,6 +17,24 @@
     <section class="card settings-card shadow-sm p-4 mb-4">
       <h2 class="h5" data-lang="Language">Language</h2><label class="form-label" for="languageSelect" data-lang="App language">App language</label><select class="form-select" id="languageSelect" style="max-width:300px"><option value="bn">বাংলা</option><option value="en">English</option></select>
     </section>
+    <section class="card settings-card shadow-sm p-4 mb-4" id="currencyPeriodPanel">
+      <h2 class="h5">Currency Period Management</h2>
+      <p class="form-hint">প্রতিটি Currency Period আলাদা থাকবে। পুরোনো লেনদেনের Currency বা Amount পরিবর্তন হবে না। নতুন Period চালুর আগে বর্তমান Period বন্ধ করতে হবে।</p>
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <span class="badge text-bg-secondary" id="currencyPeriodStatus">Loading period status…</span>
+        <span id="activeCurrencyPeriodLabel" class="small text-muted"></span>
+      </div>
+      <div class="row g-3 align-items-end">
+        <div class="col-md-4"><label class="form-label" for="currencyPeriodStartDate">New period start date</label><input id="currencyPeriodStartDate" class="form-control" type="date" required></div>
+        <div class="col-md-8 d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-success" id="openCurrencyPeriod">Open period with selected currency</button>
+          <button type="button" class="btn btn-outline-danger" id="closeCurrencyPeriod" disabled>Close active period</button>
+        </div>
+      </div>
+      <div class="form-hint mt-2">Reopen is restricted to authorized managers and requires a reason. All lifecycle changes are written to an immutable audit trail.</div>
+      <div id="currencyPeriodHistory" class="table-responsive mt-3"></div>
+      <div id="currencyPeriodMessage" class="small mt-2" role="status" aria-live="polite"></div>
+    </section>
     <div id="personalExpenseSettings" class="card settings-card shadow-sm p-4 mb-4" hidden>
       <h2 class="h5" data-lang="Optional Personal Expense">Optional Personal Expense</h2>
       <p class="form-hint" data-lang="Disabled by default. Disabling preserves all existing history.">Disabled by default. Disabling preserves all existing history.</p>
@@ -75,6 +93,7 @@
   <script src="../../assets/js/sidebar.js"></script>
   <script src="../../assets/js/display-controls.js"></script>
   <script type="module" src="../../assets/js/settings.js"></script>
+  <script type="module" src="../../assets/js/currency-period-ui.js"></script>
   <script type="module" src="../../assets/js/personal-expense-settings.js"></script>
 </body>
 </html>
