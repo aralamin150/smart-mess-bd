@@ -131,6 +131,91 @@ function recalculate() {
   }
 }
 
+function recordBelongsToMonth(data, month) {
+  const candidates = [];
+  if (typeof data.date === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(data.date)) candidates.push(data.date.slice(0, 7));
+  for (const key of ["month", "billingMonth"]) {
+    if (typeof data[key] === "string" && /^\\d{4}-(0[1-9]|1[0-2])$/.test(data[key])) candidates.push(data[key]);
+  }
+  return candidates.length > 0 && candidates.every((value) => value === month);
+}
+
+function displayLedgerAmount(data) {
+  try {
+    const cents = Number.isSafeInteger(data.amountCents)
+      ? data.amountCents : amountToCents(data.amount, "Ledger amount");
+    return committedCentsText(cents) + (data.currencySymbol ? " " + data.currencySymbol : "");
+  } catch {
+    return "Amount unavailable";
+  }
+}
+
+function renderClosedLedger(sources, month) {
+  const root = document.getElementById("closedLedgerDetails");
+  if (!root) return;
+  root.replaceChildren();
+  const heading = document.createElement("h2");
+  heading.className = "h5 mb-3";
+  heading.textContent = "Saved transaction details · read only";
+  root.appendChild(heading);
+  const expenseRows = sources.expenses
+    .filter(({ data }) => recordBelongsToMonth(data, month) && data.status !== "void")
+    .sort((a, b) => String(a.data.date || a.data.createdAt || "").localeCompare(String(b.data.date || b.data.createdAt || "")));
+  const categoryTotals = new Map();
+  for (const { data } of expenseRows) {
+    const category = String(data.category || data.expenseCategory || data.type || "Uncategorized");
+    let cents;
+    try { cents = Number.isSafeInteger(data.amountCents) ? data.amountCents : amountToCents(data.amount, "Expense"); }
+    catch { continue; }
+    categoryTotals.set(category, (categoryTotals.get(category) || 0) + cents);
+  }
+  const addTable = (title, headers, records, values) => {
+    const section = document.createElement("section");
+    section.className = "mb-4";
+    const h = document.createElement("h3");
+    h.className = "h6";
+    h.textContent = title;
+    section.appendChild(h);
+    const wrapper = document.createElement("div");
+    wrapper.className = "table-responsive";
+    const table = document.createElement("table");
+    table.className = "table table-sm table-striped align-middle";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const label of headers) appendCell(headRow, label, true);
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    if (!records.length) showPlaceholder(tbody, "No saved records for this month.", headers.length);
+    else for (const item of records) {
+      const row = document.createElement("tr");
+      for (const value of values(item)) appendCell(row, String(value ?? "—"));
+      tbody.appendChild(row);
+    }
+    table.appendChild(tbody);
+    wrapper.appendChild(table);
+    section.appendChild(wrapper);
+    root.appendChild(section);
+  };
+  const categories = [...categoryTotals].map(([name, cents]) => ({ name, cents }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  addTable("Expense totals by category", ["Category", "Total"], categories,
+    (item) => [item.name, committedCentsText(item.cents)]);
+  addTable("Expense transaction history", ["Date", "Category", "Description", "Amount"], expenseRows,
+    ({ data, id }) => [data.date || stampText(data.createdAt), data.category || data.expenseCategory || data.type || "Uncategorized",
+      data.description || data.title || data.note || id, displayLedgerAmount(data)]);
+  const depositRows = sources.deposits
+    .filter(({ data }) => recordBelongsToMonth(data, month))
+    .sort((a, b) => String(a.data.date || a.data.createdAt || "").localeCompare(String(b.data.date || b.data.createdAt || "")));
+  addTable("Deposit transaction history", ["Date", "Member", "Status", "Reference", "Amount"], depositRows,
+    ({ data, id }) => [data.date || stampText(data.createdAt), data.member || data.memberName || data.memberId || "—",
+      data.status || "—", data.receiptNo || data.trxId || id, displayLedgerAmount(data)]);
+  const note = document.createElement("p");
+  note.className = "small text-muted mb-0";
+  note.textContent = "These are the original saved records. This view does not edit, move, convert, or delete transactions.";
+  root.appendChild(note);
+}
+
 function stampText(value) {
   const date = value?.toDate ? value.toDate() : new Date(value);
   return value && !Number.isNaN(date.getTime()) ? date.toLocaleString(undefined, { timeZone: "Asia/Dhaka" }) : "—";
@@ -172,6 +257,7 @@ async function loadMonth() {
   stateLabel.textContent = "";
   baselineLabel.textContent = "";
   periodSummary.textContent = "";
+  document.getElementById("closedLedgerDetails")?.replaceChildren();
   showPlaceholder(rows, "Loading monthly records…", 7);
   showPlaceholder(historyBody, "Loading close history…", 5);
   if (!isValidCloseMonth(month)) {
@@ -193,6 +279,7 @@ async function loadMonth() {
         " by " + (state.closedByName || "manager");
       renderCommitted(state);
       summarize(state.periodSummary, state.totals, committedCentsText);
+      renderClosedLedger(sources, month);
       reopenButton.hidden = false;
       reopenButton.disabled = busy || Boolean(progress.reopenBlock);
       if (progress.reopenBlock) stateLabel.textContent += " · " + progress.reopenBlock;
