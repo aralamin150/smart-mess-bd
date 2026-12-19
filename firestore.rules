@@ -159,8 +159,10 @@ service cloud.firestore {
       return validAccountingMonth(month)
         && data.get('billingMonth', month) == month
         && (!data.keys().hasAny(['date']) || dateMatchesAccountingMonth(data.date, month))
-        && (!exists(close) || get(close).data.status == 'reopened')
-        && (!existsAfter(close) || getAfter(close).data.status == 'reopened');
+        && (!exists(close)
+          || get(close).data.status == 'reopened' && isAdminOf(messId))
+        && (!existsAfter(close)
+          || getAfter(close).data.status == 'reopened' && isAdminOf(messId));
     }
 
     function monthId(year, month) {
@@ -319,6 +321,7 @@ service cloud.firestore {
         && (
           (
             resource.data.status == 'reopened'
+            && actor.role == 'admin'
             && state.version == resource.data.version + 1
             && changed.hasOnly([
               'version', 'status', 'closedBy', 'closedByName', 'members',
@@ -330,6 +333,7 @@ service cloud.firestore {
           )
           || (
             resource.data.status == 'closed'
+            && actor.role == 'admin'
             && state.status == 'reopened'
             && state.version == resource.data.version
             && changed.hasOnly([
