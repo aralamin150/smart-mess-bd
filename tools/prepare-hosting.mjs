@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,7 @@ if (hosting?.public !== publicDirectory) {
 }
 
 const scripts = [
-  "activity.js", "admin-dashboard.js", "auth-flow-helpers.mjs", "backend-client.js", "bills.js", "dashboard.js", "deposit.js",
+  "activity.js", "backup-restore-safety.mjs", "bazar-duty.js", "admin-activity.js", "admin-dashboard.js", "admin-users.js", "auth-flow-helpers.mjs", "backend-client.js", "bills.js", "dashboard.js", "deposit.js",
   "display-controls.js", "due-report.js", "expense-helpers.mjs", "expense-management.js",
   "expense-report.js", "expenses.js", "firestore-backup.js", "fixed-expense-report.js",
   "forgot-password.js", "fund-helpers.mjs", "fund-management.js", "history.js", "invoice.js",
@@ -19,16 +19,16 @@ const scripts = [
   "meal-helpers.mjs", "meal-report.js", "meals.js", "member-dashboard-helpers.mjs",
   "member-dashboard.js", "member-invitation-helpers.mjs", "member-invite.js", "member-report.js",
   "members.js", "menu.js", "mess-register.js", "monthly-close-helpers.mjs",
-  "monthly-close-store.mjs", "monthly-close.js", "password-reset-helpers.mjs",
+  "monthly-close-store.mjs", "monthly-close.js", "notifications.js", "offline-queue.js", "pwa-register.js", "password-reset-helpers.mjs",
   "personal-expense-settings.js", "profit-loss.js", "receipt.js", "report-branding.js",
   "report-dashboard.js", "report-export.js", "report-helpers.mjs", "reports.js", "room-report.js",
   "security.js", "settings.js", "sidebar.js", "subscription.js", "tenant-transaction.mjs", "toast.js", "users.js"
 ];
 
 const publicFiles = [
-  "index.html", "login.html", "forgot-password.html", "mess-register.html",
-  "member-invite.html", "dashboard.html", "admin-dashboard.html", "subscription.html", "developer.html",
-  "pages/deposits/deposit.html", "pages/expenses/expenses.html", "pages/meals/meals.html",
+  "index.html", "login.html", "offline.html", "manifest.webmanifest", "service-worker.js", "forgot-password.html", "mess-register.html",
+  "member-invite.html", "dashboard.html", "admin-dashboard.html", "admin-activity.html", "admin-users.html", "subscription.html", "developer.html",
+  "pages/bazar-duty/bazar-duty.html", "pages/deposits/deposit.html", "pages/expenses/expenses.html", "pages/meals/meals.html",
   "pages/members/dashboard.html", "pages/members/members.html", "pages/menu/menu.html",
   "pages/reports/Bills.html", "pages/reports/due-report.html", "pages/reports/expense-report.html",
   "pages/reports/history.html", "pages/reports/invoice.html", "pages/reports/meal-report.html",
@@ -60,5 +60,18 @@ for (const filename of publicFiles) {
   const output = join(destination, filename);
   mkdirSync(dirname(output), { recursive: true });
   copyFileSync(join(root, filename), output);
+}
+
+// Add PWA metadata and registration to every published HTML page.
+for (const filename of publicFiles.filter((name) => name.endsWith(".html"))) {
+  const output = join(destination, filename);
+  let html = readFileSync(output, "utf8");
+  if (!html.includes('rel="manifest"')) {
+    html = html.replace("</head>", '  <link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#008f4c">\n</head>');
+  }
+  if (!html.includes("/assets/js/pwa-register.js")) {
+    html = html.replace("</body>", '  <script src="/assets/js/pwa-register.js"></script>\n</body>');
+  }
+  writeFileSync(output, html);
 }
 console.log(`Prepared ${publicFiles.length} runtime files in ${publicDirectory}.`);
