@@ -159,8 +159,10 @@ service cloud.firestore {
       return validAccountingMonth(month)
         && data.get('billingMonth', month) == month
         && (!data.keys().hasAny(['date']) || dateMatchesAccountingMonth(data.date, month))
-        && (!exists(close) || get(close).data.status == 'reopened')
-        && (!existsAfter(close) || getAfter(close).data.status == 'reopened');
+        && (!exists(close)
+          || get(close).data.status == 'reopened' && isAdminOf(messId))
+        && (!existsAfter(close)
+          || getAfter(close).data.status == 'reopened' && isAdminOf(messId));
     }
 
     function monthId(year, month) {
@@ -319,6 +321,7 @@ service cloud.firestore {
         && (
           (
             resource.data.status == 'reopened'
+            && actor.role == 'admin'
             && state.version == resource.data.version + 1
             && changed.hasOnly([
               'version', 'status', 'closedBy', 'closedByName', 'members',
@@ -330,6 +333,7 @@ service cloud.firestore {
           )
           || (
             resource.data.status == 'closed'
+            && actor.role == 'admin'
             && state.status == 'reopened'
             && state.version == resource.data.version
             && changed.hasOnly([
@@ -661,7 +665,8 @@ service cloud.firestore {
           'fixed_paid_from_fund', 'personal_reimbursement_pending',
           'personal_reimbursed', 'legacy_expense_fund_paid',
           'personal_expense_enabled', 'personal_expense_disabled',
-          'legacy_expense_voided'
+          'legacy_expense_voided', 'expense_category_created',
+          'expense_category_renamed', 'expense_category_archived'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
@@ -1064,6 +1069,29 @@ service cloud.firestore {
         && allocationTotal(allocations) == expense.amountCents;
     }
 
+    function validExpenseCategory(messId, categoryType, categoryName) {
+      let registryPath = /databases/$(database)/documents/messes/$(messId)/settings/expense_categories;
+      return categoryType == 'fixed'
+        ? categoryName in [
+            'Food Expense', 'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
+            'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies', 'Other Fixed Expense'
+          ] || (
+            exists(registryPath)
+            && get(registryPath).data.keys().hasAny(['fixedCategoryNames'])
+            && categoryName in get(registryPath).data.fixedCategoryNames
+          )
+        : categoryType == 'personal'
+          ? categoryName in [
+              'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
+              'Personal Transport', 'Other Personal Expense'
+            ] || (
+              exists(registryPath)
+              && get(registryPath).data.keys().hasAny(['personalCategoryNames'])
+              && categoryName in get(registryPath).data.personalCategoryNames
+            )
+          : false;
+    }
+
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
       return expense.keys().hasOnly([
           'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
@@ -1081,11 +1109,7 @@ service cloud.firestore {
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
-          'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies',
-          'Other Fixed Expense'
-        ]
+        && validExpenseCategory(messId, 'fixed', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
@@ -1175,6 +1199,7 @@ service cloud.firestore {
       let isVoid = request.resource.data.status == 'void';
       let action = isVoid ? 'fixed_voided' : 'fixed_updated';
       return canManageMess(messId)
+        && (isAdminOf(messId) || resource.data.createdBy == request.auth.uid)
         && resource.data.expenseType == 'fixed'
         && request.resource.data.expenseType == 'fixed'
         && request.resource.data.messId == resource.data.messId
@@ -1339,10 +1364,7 @@ service cloud.firestore {
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
-          'Personal Transport', 'Other Personal Expense'
-        ]
+        && validExpenseCategory(messId, 'personal', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
@@ -1919,9 +1941,44 @@ service cloud.firestore {
         && mess.ownerUid == uid
         && mess.name is string
         && mess.name.size() > 0
-        && settings.keys().hasOnly(['messName', 'adminName'])
+        && settings.keys().hasOnly([
+          'messName', 'adminName', 'countryCode', 'currencyCode',
+          'currency', 'currencyName', 'language', 'currencyVersion'
+        ])
         && settings.messName == mess.name
-        && settings.adminName == user.username;
+        && settings.adminName == user.username
+        && settings.countryCode in ['BD', 'IN', 'US', 'GB', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'MY', 'SG', 'CA', 'AU', 'EU', 'JP', 'KR', 'TR', 'PK', 'NP', 'LK', 'ZA']
+        && settings.currencyCode in ['BDT', 'INR', 'USD', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'MYR', 'SGD', 'CAD', 'AUD', 'EUR', 'JPY', 'KRW', 'TRY', 'PKR', 'NPR', 'LKR', 'ZAR']
+        && settings.currency in ['৳', '₹', '$', '£', 'د.إ', '﷼', 'ر.ق', 'د.ك', 'ر.ع.', 'د.ب', 'RM', 'S$', 'C$', 'A$', '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
+        && (
+          (settings.countryCode == 'BD' && settings.currencyCode == 'BDT' && settings.currency == '৳')
+          || (settings.countryCode == 'IN' && settings.currencyCode == 'INR' && settings.currency == '₹')
+          || (settings.countryCode == 'US' && settings.currencyCode == 'USD' && settings.currency == '$')
+          || (settings.countryCode == 'GB' && settings.currencyCode == 'GBP' && settings.currency == '£')
+          || (settings.countryCode == 'AE' && settings.currencyCode == 'AED' && settings.currency == 'د.إ')
+          || (settings.countryCode == 'SA' && settings.currencyCode == 'SAR' && settings.currency == '﷼')
+          || (settings.countryCode == 'QA' && settings.currencyCode == 'QAR' && settings.currency == 'ر.ق')
+          || (settings.countryCode == 'KW' && settings.currencyCode == 'KWD' && settings.currency == 'د.ك')
+          || (settings.countryCode == 'OM' && settings.currencyCode == 'OMR' && settings.currency == 'ر.ع.')
+          || (settings.countryCode == 'BH' && settings.currencyCode == 'BHD' && settings.currency == 'د.ب')
+          || (settings.countryCode == 'MY' && settings.currencyCode == 'MYR' && settings.currency == 'RM')
+          || (settings.countryCode == 'SG' && settings.currencyCode == 'SGD' && settings.currency == 'S$')
+          || (settings.countryCode == 'CA' && settings.currencyCode == 'CAD' && settings.currency == 'C$')
+          || (settings.countryCode == 'AU' && settings.currencyCode == 'AUD' && settings.currency == 'A$')
+          || (settings.countryCode == 'EU' && settings.currencyCode == 'EUR' && settings.currency == '€')
+          || (settings.countryCode == 'JP' && settings.currencyCode == 'JPY' && settings.currency == '¥')
+          || (settings.countryCode == 'KR' && settings.currencyCode == 'KRW' && settings.currency == '₩')
+          || (settings.countryCode == 'TR' && settings.currencyCode == 'TRY' && settings.currency == '₺')
+          || (settings.countryCode == 'PK' && settings.currencyCode == 'PKR' && settings.currency == '₨')
+          || (settings.countryCode == 'NP' && settings.currencyCode == 'NPR' && settings.currency == 'रू')
+          || (settings.countryCode == 'LK' && settings.currencyCode == 'LKR' && settings.currency == 'Rs')
+          || (settings.countryCode == 'ZA' && settings.currencyCode == 'ZAR' && settings.currency == 'R')
+        )
+        && settings.currencyName is string
+        && settings.currencyName.size() > 0
+        && settings.currencyName.size() <= 80
+        && settings.language in ['bn', 'en']
+        && settings.currencyVersion == 1;
     }
 
     match /legacyAccountLinks/{email} {
@@ -1973,7 +2030,7 @@ service cloud.firestore {
       function validMessSettings(data) {
         return data.keys().hasOnly([
             'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
-            'currency', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
+            'currency', 'currencyCode', 'currencyName', 'countryCode', 'language', 'currencyVersion', 'currencyEffectiveAt', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
             'fundLowAlertEnabled', 'fundLowBalanceLimit', 'notifyBazarDuty', 'notifyBazarExpense',
             'notifyFundAlerts', 'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
             'updatedBy', 'updatedAt'
@@ -1991,7 +2048,40 @@ service cloud.firestore {
           && data.address.size() <= 300
           && data.logo is string
           && data.logo.size() <= 1000
-          && data.currency == '৳'
+          && data.currency in ['৳', '₹', '$', '£', 'د.إ', '﷼', 'ر.ق', 'د.ك', 'ر.ع.', 'د.ب', 'RM', 'S$', 'C$', 'A$', '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
+          && (!data.keys().hasAny(['currencyCode']) || (
+            data.keys().hasAll(['countryCode', 'currencyName', 'language', 'currencyVersion'])
+            && data.currencyCode in ['BDT', 'INR', 'USD', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'MYR', 'SGD', 'CAD', 'AUD', 'EUR', 'JPY', 'KRW', 'TRY', 'PKR', 'NPR', 'LKR', 'ZAR']
+            && data.countryCode in ['BD', 'IN', 'US', 'GB', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'MY', 'SG', 'CA', 'AU', 'EU', 'JP', 'KR', 'TR', 'PK', 'NP', 'LK', 'ZA']
+            && data.language in ['bn', 'en']
+            && data.currencyName is string && data.currencyName.size() > 0 && data.currencyName.size() <= 80
+            && data.currencyVersion is int && data.currencyVersion >= 1 && data.currencyVersion <= 10000
+            && (
+          (data.countryCode == 'BD' && data.currencyCode == 'BDT' && data.currency == '৳')
+          || (data.countryCode == 'IN' && data.currencyCode == 'INR' && data.currency == '₹')
+          || (data.countryCode == 'US' && data.currencyCode == 'USD' && data.currency == '$')
+          || (data.countryCode == 'GB' && data.currencyCode == 'GBP' && data.currency == '£')
+          || (data.countryCode == 'AE' && data.currencyCode == 'AED' && data.currency == 'د.إ')
+          || (data.countryCode == 'SA' && data.currencyCode == 'SAR' && data.currency == '﷼')
+          || (data.countryCode == 'QA' && data.currencyCode == 'QAR' && data.currency == 'ر.ق')
+          || (data.countryCode == 'KW' && data.currencyCode == 'KWD' && data.currency == 'د.ك')
+          || (data.countryCode == 'OM' && data.currencyCode == 'OMR' && data.currency == 'ر.ع.')
+          || (data.countryCode == 'BH' && data.currencyCode == 'BHD' && data.currency == 'د.ب')
+          || (data.countryCode == 'MY' && data.currencyCode == 'MYR' && data.currency == 'RM')
+          || (data.countryCode == 'SG' && data.currencyCode == 'SGD' && data.currency == 'S$')
+          || (data.countryCode == 'CA' && data.currencyCode == 'CAD' && data.currency == 'C$')
+          || (data.countryCode == 'AU' && data.currencyCode == 'AUD' && data.currency == 'A$')
+          || (data.countryCode == 'EU' && data.currencyCode == 'EUR' && data.currency == '€')
+          || (data.countryCode == 'JP' && data.currencyCode == 'JPY' && data.currency == '¥')
+          || (data.countryCode == 'KR' && data.currencyCode == 'KRW' && data.currency == '₩')
+          || (data.countryCode == 'TR' && data.currencyCode == 'TRY' && data.currency == '₺')
+          || (data.countryCode == 'PK' && data.currencyCode == 'PKR' && data.currency == '₨')
+          || (data.countryCode == 'NP' && data.currencyCode == 'NPR' && data.currency == 'रू')
+          || (data.countryCode == 'LK' && data.currencyCode == 'LKR' && data.currency == 'Rs')
+          || (data.countryCode == 'ZA' && data.currencyCode == 'ZAR' && data.currency == 'R')
+        )
+          ))
+          && (!data.keys().hasAny(['currencyEffectiveAt']) || data.currencyEffectiveAt is timestamp)
           && data.buaSalary is number
           && data.buaSalary >= 0
           && data.buaSalary <= 100000000
@@ -2013,14 +2103,41 @@ service cloud.firestore {
           && data.updatedAt == request.time;
       }
 
+      function managerSafeMessSettingsUpdate() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'bazaarAlertEnabled', 'fundLowAlertEnabled',
+          'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+          'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+          'updatedBy', 'updatedAt'
+        ]);
+      }
+
       match /settings/mess_settings {
-        // Initial signup uses a dedicated atomic provisioning flow. Later
-        // reads are tenant-scoped and edits are manager-validated.
+        // Admin owns identity, currency, language and financial configuration.
+        // Managers may only adjust notification preferences.
         allow read: if belongsToMess(messId);
         allow create: if isNewManagerSignup(messId)
-          || (canManageMess(messId) && validMessSettings(request.resource.data));
-        allow update: if canManageMess(messId)
-          && validMessSettings(request.resource.data);
+          || (isAdminOf(messId) && validMessSettings(request.resource.data));
+        allow update: if isAdminOf(messId)
+          ? validMessSettings(request.resource.data)
+          : canManageMess(messId)
+            && managerSafeMessSettingsUpdate()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'bazaarAlertEnabled', 'fundLowAlertEnabled',
+              'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+              'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+              'updatedBy', 'updatedAt'
+            ])
+            && request.resource.data.bazaarAlertEnabled is bool
+            && request.resource.data.fundLowAlertEnabled is bool
+            && request.resource.data.notifyBazarDuty is bool
+            && request.resource.data.notifyBazarExpense is bool
+            && request.resource.data.notifyFundAlerts is bool
+            && request.resource.data.notifyMealReminder is bool
+            && request.resource.data.notifyMonthlyClose is bool
+            && request.resource.data.notifySystem is bool
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time;
       }
       // Other settings documents retain the ordinary tenant policy; the
       // canonical mess_settings document is governed only by its strict rule.
@@ -2096,13 +2213,18 @@ service cloud.firestore {
           && canReadMessCollection(messId, collectionName);
         allow create: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || request.resource.data.get('createdBy', '') == request.auth.uid)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow update: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || isAdminOf(messId)
+            || resource.data.get('createdBy', '') == request.auth.uid
+              && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', ''))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
         allow delete: if collectionName != 'settings'
           && canWriteOrdinaryCollection(messId, collectionName)
+          && (collectionName != 'meals' || isAdminOf(messId))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
       }
 
@@ -2122,7 +2244,7 @@ service cloud.firestore {
               ? updateMarketExpenseFundPayment(messId, expenseId)
               : updateFixedExpenseFundPayment(messId, expenseId))
             : (isLegacyExpenseRecord(resource.data)
-              ? updateLegacyExpense(messId, expenseId)
+              ? (isAdminOf(messId) && updateLegacyExpense(messId, expenseId))
               : updateFixedExpenseIsAudited(messId, expenseId)));
         allow delete: if false;
       }
@@ -2309,7 +2431,8 @@ service cloud.firestore {
           depositId,
           request.resource.data
         ) && accountingPeriodIsOpen(messId, request.resource.data);
-        allow update: if canManageMess(messId)
+        // Legacy deposit corrections are restricted to Admin; new deposits remain available to Managers.
+        allow update: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
@@ -2322,7 +2445,8 @@ service cloud.firestore {
           && fundAuditMatches(
             messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
           );
-        allow delete: if canManageMess(messId)
+        // Financial history is never deletable by a Manager.
+        allow delete: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
           && fundAuditMatches(
@@ -2381,6 +2505,18 @@ service cloud.firestore {
           && request.resource.data.method == resource.data.method
           && request.resource.data.planName == resource.data.planName;
         allow delete: if false;
+      }
+
+      // Currency period lifecycle is managed exclusively by trusted Cloud Functions.
+      // Browser clients may inspect history but cannot forge, reopen or rewrite periods.
+      match /currencyPeriods/{periodId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /currencyPeriodAudit/{eventId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
       }
 
       match /monthlyCloseControl/{controlId} {

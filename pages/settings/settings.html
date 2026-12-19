@@ -17,6 +17,24 @@
     <section class="card settings-card shadow-sm p-4 mb-4">
       <h2 class="h5" data-lang="Language">Language</h2><label class="form-label" for="languageSelect" data-lang="App language">App language</label><select class="form-select" id="languageSelect" style="max-width:300px"><option value="bn">বাংলা</option><option value="en">English</option></select>
     </section>
+    <section class="card settings-card shadow-sm p-4 mb-4" id="currencyPeriodPanel">
+      <h2 class="h5">Currency Period Management</h2>
+      <p class="form-hint">প্রতিটি Currency Period আলাদা থাকবে। পুরোনো লেনদেনের Currency বা Amount পরিবর্তন হবে না। নতুন Period চালুর আগে বর্তমান Period বন্ধ করতে হবে।</p>
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <span class="badge text-bg-secondary" id="currencyPeriodStatus">Loading period status…</span>
+        <span id="activeCurrencyPeriodLabel" class="small text-muted"></span>
+      </div>
+      <div class="row g-3 align-items-end">
+        <div class="col-md-4"><label class="form-label" for="currencyPeriodStartDate">New period start date</label><input id="currencyPeriodStartDate" class="form-control" type="date" required></div>
+        <div class="col-md-8 d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-success" id="openCurrencyPeriod">Open period with selected currency</button>
+          <button type="button" class="btn btn-outline-danger" id="closeCurrencyPeriod" disabled>Close active period</button>
+        </div>
+      </div>
+      <div class="form-hint mt-2">Reopen is restricted to authorized managers and requires a reason. All lifecycle changes are written to an immutable audit trail.</div>
+      <div id="currencyPeriodHistory" class="table-responsive mt-3"></div>
+      <div id="currencyPeriodMessage" class="small mt-2" role="status" aria-live="polite"></div>
+    </section>
     <div id="personalExpenseSettings" class="card settings-card shadow-sm p-4 mb-4" hidden>
       <h2 class="h5" data-lang="Optional Personal Expense">Optional Personal Expense</h2>
       <p class="form-hint" data-lang="Disabled by default. Disabling preserves all existing history.">Disabled by default. Disabling preserves all existing history.</p>
@@ -32,7 +50,8 @@
           <div class="col-md-6"><label class="form-label" for="contactNumber" data-lang="Contact number">Contact number</label><input id="contactNumber" class="form-control" type="tel" maxlength="30"></div>
           <div class="col-md-6"><label class="form-label" for="email" data-lang="Contact email">Contact email</label><input id="email" class="form-control" type="email" maxlength="254"></div>
           <div class="col-md-8"><label class="form-label" for="address" data-lang="Address">Address</label><input id="address" class="form-control" maxlength="300"></div>
-          <div class="col-md-4"><label class="form-label" for="currency" data-lang="Currency">Currency</label><select id="currency" class="form-select"><option value="৳">৳ BDT</option></select><div class="form-hint" data-lang="Reports currently use Bangladeshi Taka.">Reports currently use Bangladeshi Taka.</div></div>
+          <div class="col-md-4"><label class="form-label" for="countryCode">Country</label><select id="countryCode" class="form-select"><option value="BD">Bangladesh</option><option value="IN">India</option><option value="US">United States</option><option value="GB">United Kingdom</option><option value="AE">United Arab Emirates</option><option value="SA">Saudi Arabia</option><option value="QA">Qatar</option><option value="KW">Kuwait</option><option value="OM">Oman</option><option value="BH">Bahrain</option><option value="MY">Malaysia</option><option value="SG">Singapore</option><option value="CA">Canada</option><option value="AU">Australia</option><option value="EU">Euro Area</option><option value="JP">Japan</option><option value="KR">South Korea</option><option value="TR">Turkey</option><option value="PK">Pakistan</option><option value="NP">Nepal</option><option value="LK">Sri Lanka</option><option value="ZA">South Africa</option></select></div>
+          <div class="col-md-4"><label class="form-label" for="currency" data-lang="Currency">Currency</label><select id="currency" class="form-select"><option value="BDT">৳ BDT — Bangladeshi Taka</option><option value="INR">₹ INR — Indian Rupee</option><option value="USD">$ USD — US Dollar</option><option value="GBP">£ GBP — Pound Sterling</option><option value="AED">د.إ AED — UAE Dirham</option><option value="SAR">﷼ SAR — Saudi Riyal</option><option value="QAR">ر.ق QAR — Qatari Riyal</option><option value="KWD">د.ك KWD — Kuwaiti Dinar</option><option value="OMR">ر.ع. OMR — Omani Rial</option><option value="BHD">د.ب BHD — Bahraini Dinar</option><option value="MYR">RM MYR — Malaysian Ringgit</option><option value="SGD">S$ SGD — Singapore Dollar</option><option value="CAD">C$ CAD — Canadian Dollar</option><option value="AUD">A$ AUD — Australian Dollar</option><option value="EUR">€ EUR — Euro</option><option value="JPY">¥ JPY — Japanese Yen</option><option value="KRW">₩ KRW — South Korean Won</option><option value="TRY">₺ TRY — Turkish Lira</option><option value="PKR">₨ PKR — Pakistani Rupee</option><option value="NPR">रू NPR — Nepalese Rupee</option><option value="LKR">Rs LKR — Sri Lankan Rupee</option><option value="ZAR">R ZAR — South African Rand</option></select><div class="form-hint">Changing currency starts a new currency period. Previous transactions are never converted.</div></div>
           <div class="col-md-6"><label class="form-label" for="logo" data-lang="Logo URL">Logo URL</label><input id="logo" class="form-control" type="url" maxlength="1000" placeholder="https://..."></div>
           <div class="col-md-6"><label class="form-label" for="buaSalary" data-lang="Monthly cook salary (৳)">Monthly cook salary (৳)</label><input id="buaSalary" class="form-control" type="number" min="0" step="0.01" required><div class="form-hint" data-lang="Used in reports; this does not auto-create a payment.">Used in reports; this does not auto-create a payment.</div></div>
         </div>
@@ -74,6 +93,7 @@
   <script src="../../assets/js/sidebar.js"></script>
   <script src="../../assets/js/display-controls.js"></script>
   <script type="module" src="../../assets/js/settings.js"></script>
+  <script type="module" src="../../assets/js/currency-period-ui.js"></script>
   <script type="module" src="../../assets/js/personal-expense-settings.js"></script>
 </body>
 </html>

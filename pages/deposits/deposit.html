@@ -575,6 +575,26 @@ Save Deposit
 
 </div>
 
+<div class="card mt-4" id="bulkDepositPanel">
+  <div class="card-header bg-success text-white"><h5 class="mb-0">Bulk Deposit — All Active Members</h5></div>
+  <div class="card-body">
+    <p class="small text-muted">Enter each member's received amount. All rows save in one atomic operation; if any row fails, none are posted.</p>
+    <div class="row g-2 mb-3">
+      <div class="col-md-3"><label class="form-label" for="bulkDepositDate">Date</label><input id="bulkDepositDate" class="form-control" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="bulkPaymentMethod">Method</label><select id="bulkPaymentMethod" class="form-select"><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div>
+      <div class="col-md-3"><label class="form-label" for="bulkBatchReference">Batch Reference</label><input id="bulkBatchReference" class="form-control" maxlength="60" placeholder="BULK-20261219-001" required></div>
+      <div class="col-md-3"><label class="form-label" for="bulkDepositNote">Payment Note</label><input id="bulkDepositNote" class="form-control" maxlength="500" placeholder="Bulk deposit details" required></div>
+    </div>
+    <div class="table-responsive"><table class="table table-sm table-bordered align-middle">
+      <thead><tr><th>Member</th><th>Received Amount</th></tr></thead>
+      <tbody id="bulkDepositMembers"></tbody>
+    </table></div>
+    <div class="form-check mb-3"><input id="bulkDepositConfirmed" class="form-check-input" type="checkbox"><label class="form-check-label" for="bulkDepositConfirmed">I confirm all entered amounts were actually received into the Mess Fund.</label></div>
+    <button type="button" id="saveBulkDeposits" class="btn btn-success w-100">Save Deposits for All Members</button>
+    <div id="bulkDepositStatus" class="small mt-2" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
 <br>
 <!-- SEARCH -->
 

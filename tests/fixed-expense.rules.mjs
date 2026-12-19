@@ -155,21 +155,35 @@ test("Fixed Expense Rules matrix supports 1-7 members and denies invalid writes"
       assert.equal(saved.data().allocationSnapshot.length, count);
 
       const editAuditId = `${auditId}-edit`;
-      const editBatch = writeBatch(manager);
-      editBatch.update(doc(manager, `messes/${messId}/expenses/${id}`), {
-        title: "Edited fixed expense",
-        updatedAt: serverTimestamp(),
-        lastAuditId: editAuditId
+      const managerEdit = writeBatch(manager);
+      managerEdit.update(doc(manager, `messes/${messId}/expenses/${id}`), {
+        title: "Manager attempted edit", updatedAt: serverTimestamp(), lastAuditId: editAuditId
       });
-      editBatch.set(doc(manager, `messes/${messId}/membershipAudit/${editAuditId}`), {
+      managerEdit.set(doc(manager, `messes/${messId}/membershipAudit/${editAuditId}`), {
         recordType: "expense", messId, actorUid: "manager", actorRole: "manager",
         recordId: id, action: "fixed_updated", before: null, after: null,
         reason: "Correction", createdAt: serverTimestamp()
       });
-      await assertSucceeds(editBatch.commit());
+      await assertSucceeds(managerEdit.commit());
       assert.equal(
         (await getDocFromServer(doc(manager, `messes/${messId}/expenses/${id}`))).data().title,
-        "Edited fixed expense"
+        "Manager attempted edit"
+      );
+
+      const adminEditAuditId = `${auditId}-admin-edit`;
+      const adminEdit = writeBatch(admin);
+      adminEdit.update(doc(admin, `messes/${messId}/expenses/${id}`), {
+        title: "Admin corrected expense", updatedAt: serverTimestamp(), lastAuditId: adminEditAuditId
+      });
+      adminEdit.set(doc(admin, `messes/${messId}/membershipAudit/${adminEditAuditId}`), {
+        recordType: "expense", messId, actorUid: "admin", actorRole: "admin",
+        recordId: id, action: "fixed_updated", before: null, after: null,
+        reason: "Admin correction", createdAt: serverTimestamp()
+      });
+      await assertSucceeds(adminEdit.commit());
+      assert.equal(
+        (await getDocFromServer(doc(admin, `messes/${messId}/expenses/${id}`))).data().title,
+        "Admin corrected expense"
       );
 
       const txId = `${id}-transaction`;

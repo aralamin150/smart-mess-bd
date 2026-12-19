@@ -10,7 +10,7 @@ import {
   runTransaction
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-export function registerMessManager(auth, db, { email, password, managerName, messName }){
+export function registerMessManager(auth, db, { email, password, managerName, messName, countryCode = "BD", currencyCode = "BDT", language = "en" }){
   return runManagerRegistrationFlow({
     createAccount: ()=>createUserWithEmailAndPassword(auth, email, password),
     signInExisting: ()=>signInWithEmailAndPassword(auth, email, password),
@@ -19,7 +19,7 @@ export function registerMessManager(auth, db, { email, password, managerName, me
       await user.getIdToken(true);
     },
     sendVerification: sendEmailVerification,
-    ensureRecords: (user)=>ensureManagerRecords(db, user, { managerName, messName })
+    ensureRecords: (user)=>ensureManagerRecords(db, user, { managerName, messName, countryCode, currencyCode, language })
   });
 }
 
