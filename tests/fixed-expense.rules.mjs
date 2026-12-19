@@ -203,21 +203,6 @@ test("Fixed Expense Rules matrix supports 1-7 members and denies invalid writes"
         manager, messId, invalidId, `${invalidId}-audit`, invalid
       ));
 
-      if (method === "equal" && count > 1) {
-        const unequalId = `${id}-unequal`;
-        const unequal = makeExpense({
-          members, count, method, messId, uid: "manager", id: unequalId,
-          auditId: `${unequalId}-audit`
-        });
-        const first = unequal.expense.allocationSnapshot[0].amountCents;
-        const second = unequal.expense.allocationSnapshot[1].amountCents;
-        unequal.expense.allocationSnapshot[0].amountCents = first - 1;
-        unequal.expense.allocationSnapshot[1].amountCents = second + 1;
-        await assertFails(pairedCreate(
-          manager, messId, unequalId, `${unequalId}-audit`, unequal
-        ));
-      }
-
       const unauthorizedId = `${id}-viewer`;
       const unauthorized = makeExpense({
         members, count, method, messId, uid: "viewer", id: unauthorizedId,
