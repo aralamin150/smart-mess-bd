@@ -1,6 +1,7 @@
 import { auth, db }
 from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 import {
 collection,
@@ -1081,10 +1082,15 @@ new Date()
 // INIT
 // ==========================
 
+let stopDepositRealtime = null;
 authReady.then((user)=>{
   if(!user) return;
   loadMembers();
-  loadDeposits();
+  if(!stopDepositRealtime){
+    stopDepositRealtime = onSnapshot(collection(db,"deposits"),()=>{
+      loadDeposits().catch((error)=>console.error("Realtime deposit refresh failed:",error));
+    },(error)=>console.error("Deposit realtime listener failed:",error));
+  }
 });
 
 console.log(
