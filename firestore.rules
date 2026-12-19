@@ -661,7 +661,8 @@ service cloud.firestore {
           'fixed_paid_from_fund', 'personal_reimbursement_pending',
           'personal_reimbursed', 'legacy_expense_fund_paid',
           'personal_expense_enabled', 'personal_expense_disabled',
-          'legacy_expense_voided'
+          'legacy_expense_voided', 'expense_category_created',
+          'expense_category_renamed', 'expense_category_archived'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
