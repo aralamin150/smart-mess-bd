@@ -685,7 +685,7 @@ service cloud.firestore {
           'fund_opening_balance', 'fund_member_deposit', 'fund_other_income',
           'fund_adjustment', 'fund_reconciliation_created',
           'fund_restore_transaction', 'fund_restore_reconciliation',
-          'fund_restore_deposit'
+          'fund_restore_deposit', 'legacy_deposit_edited', 'legacy_deposit_deleted'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
@@ -2310,10 +2310,21 @@ service cloud.firestore {
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
-          && !request.resource.data.keys().hasAny(['fundTransactionId']);
+          && !request.resource.data.keys().hasAny(['fundTransactionId'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'amount', 'note', 'date', 'month', 'billingMonth', 'member',
+            'memberId', 'method', 'trxId', 'status', 'lastAuditId'
+          ])
+          && request.resource.data.lastAuditId is string
+          && fundAuditMatches(
+            messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
+          );
         allow delete: if canManageMess(messId)
           && accountingPeriodIsOpen(messId, resource.data)
-          && !resource.data.keys().hasAny(['fundTransactionId']);
+          && !resource.data.keys().hasAny(['fundTransactionId'])
+          && fundAuditMatches(
+            messId, 'legacy-deposit-delete-' + depositId, depositId, 'legacy_deposit_deleted'
+          );
       }
 
       match /subscriptionPlans/{planId} {
