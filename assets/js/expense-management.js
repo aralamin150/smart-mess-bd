@@ -92,23 +92,6 @@ function auditSummary(record){
   };
 }
 
-function allocationAuditPart(record, auditId, partIndex){
-  return {
-    recordType: "expense_allocation_part",
-    messId: currentMessId(),
-    auditId,
-    recordId: record.id,
-    actorUid: auth.currentUser.uid,
-    actorRole: managerProfile.role,
-    action: "fixed_created",
-    partIndex,
-    allocations: record.allocationSnapshot.slice(partIndex === 0 ? 0 : 4, partIndex === 0 ? 4 : 7),
-    allocationMethod: record.allocationMethod,
-    amountCents: record.amountCents,
-    createdAt: serverTimestamp()
-  };
-}
-
 async function requireManager(){
   const user = auth.currentUser || await authReady;
   if(!user) throw new Error("Sign in again before managing expenses.");
@@ -570,14 +553,9 @@ async function saveFixedExpense(event){
       const auditId = crypto.randomUUID();
       const expenseRef = doc(db, "expenses", expenseId);
       const auditRef = doc(db, "membershipAudit", auditId);
-      const part0Ref = doc(db, "membershipAudit", auditId, "allocationParts", "part0");
-      const part1Ref = doc(db, "membershipAudit", auditId, "allocationParts", "part1");
       await runTransaction(db, async(transaction)=>{
-        // Immutable allocation-audit parts validate every allocation member
-        // against this tenant in Firestore Rules. Avoid reading one member
-        // document per allocation in this transaction: those client reads
-        // consume the per-request Rules expression budget for seven members.
-        // Rules remain the authoritative commit-time check.
+        // Firestore Rules validate every allocation member against this
+        // tenant through the paired immutable audit record.
         const finalRecord = validated;
         const recordToSave = {
           ...finalRecord,
@@ -596,8 +574,6 @@ async function saveFixedExpense(event){
           null,
           auditSummary(recordToSave)
         ));
-        transaction.set(part0Ref, allocationAuditPart({ ...recordToSave, id: expenseId }, auditId, 0));
-        transaction.set(part1Ref, allocationAuditPart({ ...recordToSave, id: expenseId }, auditId, 1));
       });
     }
     resetFixedForm();

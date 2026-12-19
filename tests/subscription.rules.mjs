@@ -46,6 +46,14 @@ async function fixture() {
       email: "expired@example.test", role: "admin", messId, status: "active",
       subscriptionStatus: "expired", subscriptionExpiresAt: new Date("2020-01-01T00:00:00.000Z")
     });
+    batch.set(doc(db, "users/malformed-expiry"), {
+      email: "malformed@example.test", role: "admin", messId, status: "active",
+      subscriptionStatus: "active", subscriptionExpiresAt: "not-a-timestamp"
+    });
+    batch.set(doc(db, "users/unsupported-expiry"), {
+      email: "unsupported@example.test", role: "admin", messId, status: "active",
+      subscriptionStatus: "active", subscriptionExpiresAt: 123
+    });
     batch.set(doc(db, "users/outsider"), {
       email: "outsider@example.test", role: "manager", messId: `${messId}-other`, status: "active"
     });
@@ -59,6 +67,8 @@ async function fixture() {
     viewer: dbFor("viewer", "viewer@example.test", "viewer", messId),
     suspended: dbFor("suspended", "suspended@example.test", "admin", messId),
     expired: dbFor("expired", "expired@example.test", "admin", messId),
+    malformedExpiry: dbFor("malformed-expiry", "malformed@example.test", "admin", messId),
+    unsupportedExpiry: dbFor("unsupported-expiry", "unsupported@example.test", "admin", messId),
     outsider: dbFor("outsider", "outsider@example.test", "manager", `${messId}-other`)
   };
 }
@@ -145,6 +155,8 @@ test("subscription plans, gateway settings and payment review enforce tenant and
   await assertFails(setDoc(doc(setup.viewer, `messes/${setup.messId}/subscriptionPlans/viewer-plan`), planData(setup.messId)));
   await assertFails(setDoc(doc(setup.suspended, `messes/${setup.messId}/subscriptionPlans/suspended-plan`), planData(setup.messId)));
   await assertFails(setDoc(doc(setup.expired, `messes/${setup.messId}/subscriptionPlans/expired-plan`), planData(setup.messId)));
+  await assertFails(setDoc(doc(setup.malformedExpiry, `messes/${setup.messId}/subscriptionPlans/malformed-plan`), planData(setup.messId)));
+  await assertFails(setDoc(doc(setup.unsupportedExpiry, `messes/${setup.messId}/subscriptionPlans/unsupported-plan`), planData(setup.messId)));
 
   const settingsRef = doc(setup.admin, `messes/${setup.messId}/subscriptionSettings/config`);
   await assertSucceeds(setDoc(settingsRef, {

@@ -50,6 +50,7 @@ Professional Cloud Based Mess Management Software for Bangladesh.
 - Bootstrap 5
 - Firebase Authentication
 - Firebase Firestore
+- Firebase Cloud Functions (2nd gen, TypeScript, Admin SDK)
 - Firebase Hosting
 
 ---
@@ -78,6 +79,12 @@ SmartMessBD/
 ├── firebase/
 │   ├── firebase-config.js
 │   ├── tenant-data.js
+│
+├── functions/
+│   ├── src/index.ts
+│   ├── src/core/roles.ts
+│   ├── src/core/recovery.ts
+│   └── test/
 │
 ├── components/
 │   ├── navbar.html
@@ -159,6 +166,114 @@ No P02 Firestore Rules or schema changes were made. The local P01 rules still ne
 The login page's **Forgot Password?** link opens a dedicated reset-request page. It normalizes the email and calls Firebase Authentication's `sendPasswordResetEmail` using the existing Firebase Auth instance. Firebase sends its standard secure action link; the app does not collect a new password or handle reset action codes itself. For privacy, successful requests and `auth/user-not-found` show the same confirmation message. Invalid addresses, disabled reset provider, throttling, and network failures are reported.
 
 Before using this flow in production, enable Email/Password in Firebase Authentication and verify the project's password-reset email template and authorized domains in Firebase Console. Email delivery and the Firebase Console settings have not been verified from this workspace. The code change is local; no Firebase Hosting or rules deployment was made.
+
+## Secure backend and recovery workflow
+
+The `functions/` directory contains the production backend boundary. It uses
+Firebase Cloud Functions 2nd gen, TypeScript, and the Firebase Admin SDK. The
+browser never receives Admin credentials and no callable accepts a tenant ID
+without re-checking the authenticated profile, verified email, active status,
+Mess root, and server-side role.
+
+The callable endpoints are:
+
+- `provisionManagedUser` — creates the role-bearing profile after the normal
+  Firebase Auth signup; only an active Admin can provision it.
+- `manageRole` — grants/revokes Admin, Manager, Viewer, and the supported
+  operational permissions. It rejects self-escalation, cross-Mess targets,
+  inactive memberships, and removal of the last active Admin.
+- `setUserStatus` — performs audited activation/disablement without deleting
+  historical records.
+- `createTenantBackup` — exports the existing tenant collections through the
+  server boundary and excludes secrets and Auth credentials.
+- `dryRunRecovery` and `executeRecovery` — validate schema, tenant IDs,
+  document IDs, integer-cent financial fields, member/fund relationships, and
+  existing-record conflicts. Dry-run creates an expiring recovery plan;
+  execution requires a different active Admin from the same Mess than the
+  initiator. Both profiles and the Mess root are re-read inside the commit
+  transaction before any write. It commits new records plus immutable recovery
+  audit history in one Firestore transaction. Existing conflicts are never
+  overwritten.
+- `getRecoveryReport` — reads a server-created recovery report for the same
+  active Mess only.
+
+Role and recovery operations use idempotency documents and a server-side rate
+limit. Internal idempotency, rate-limit, and recovery-plan collections are
+denied to browser writes in `firestore.rules`. Recovery is intentionally capped
+at 300 records and 450 transaction references per atomic operation; larger or
+highly-linked backups must be reviewed and split by an approved operator rather
+than partially importing data. Financial collections require an explicit
+`messId`; ordinary nested Mess collections use their tenant path for ownership
+to preserve the documented legacy schema. Any present `messId` is still
+required to match the path tenant. Linked fund transactions, deposits,
+reimbursements, expenses, and reconciliation adjustments must point to each
+other consistently. The only supported financial no-link cases are standalone
+`opening_balance`/`other_income` transactions and zero-difference
+reconciliations; deposits and settled reimbursements without reciprocal fund
+transactions are rejected. Legacy compatibility is limited to profiles without
+subscription fields and ordinary path-owned documents whose existing schema
+does not carry `messId`.
+
+Subscription compatibility is explicit: a profile with no subscription fields
+retains the legacy active-membership behavior. If `subscriptionStatus` is
+present, it must be `active`, `trial`, or `paid`; if `subscriptionExpiresAt` is
+present, it must be a valid Firestore Timestamp/Date-like value in the future.
+Strings, numbers, null, malformed timestamp objects, expired values, and
+unsupported statuses fail closed.
+
+### Local setup and emulator testing
+
+Install both dependency sets, then build and run the non-emulator tests:
+
+```bash
+npm ci
+npm ci --prefix functions
+npm run test:all
+```
+
+For authenticated Firestore/Auth/Functions emulator testing, install a Java
+runtime and Firebase CLI, then run:
+
+```bash
+firebase emulators:start --project demo-smart-mess --only auth,firestore,functions
+```
+
+The complete Rules Emulator suite can be run with the pinned local CLI:
+
+```bash
+npm run test:rules:emulator
+```
+
+In a second terminal, set the emulator hosts for any emulator-aware test
+process and run the rules suites. Never point these commands at the production
+project. The current workspace has no Java runtime, so Rules Emulator
+compilation is a local follow-up requirement rather than a claimed production
+verification.
+
+`.env.example` contains only local non-secret limits. `ENFORCE_APP_CHECK=false`
+keeps existing clients compatible until App Check is initialized in every
+supported client. Set it to `true` only after that client rollout; callable
+endpoints pass the setting to Firebase's 2nd-gen App Check enforcement. Do not
+commit service account JSON files, private keys, or production `.env` files.
+
+### Manual deployment commands
+
+Deployment is deliberately separate from CI and was not run for this change.
+After review, authentication/provider settings, rules, indexes, and staging
+data have been approved, deploy explicitly:
+
+```bash
+npm ci --prefix functions
+npm run build:backend
+firebase deploy --only functions --project smart-mess-bd
+firebase deploy --only firestore:rules --project smart-mess-bd
+node tools/prepare-hosting.mjs
+firebase deploy --only hosting --project smart-mess-bd
+```
+
+Do not run the deployment commands as part of tests. Review the generated
+Hosting directory and the Rules diff first; no production data deletion or
+live restore is part of deployment.
 
 ---
 

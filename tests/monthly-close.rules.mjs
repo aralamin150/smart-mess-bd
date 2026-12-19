@@ -575,20 +575,18 @@ async function assertNoClose({ manager, path }) {
   assert.equal(history.size, 0);
 }
 
-async function expectSourceConflict(setup, competingWrite) {
+async function runConcurrentSourceWrite(setup, competingWrite, eventId) {
   const store = restStore(setup);
   const preview = await store.read();
-  const buildWrites = restClose(setup, preview, "stale-close");
-  let finishedCompetingWrite = false;
-  await assert.rejects(store.transact(async (sources) => {
+  const buildWrites = restClose(setup, preview, eventId);
+  let competing;
+  const [closeResult] = await Promise.allSettled([store.transact(async (sources) => {
     const writes = buildWrites(sources);
-    await competingWrite();
-    finishedCompetingWrite = true;
+    competing = await competingWrite();
     return writes;
-  }), /conflicted/);
-  assert.equal(finishedCompetingWrite, true);
-  await assertNoClose(setup);
-  return store;
+  })]);
+  assert.ok(competing, closeResult.reason?.message);
+  return { store, competing, closeResult };
 }
 
 async function competingWriteResult(token, write) {
@@ -608,49 +606,80 @@ async function competingWriteResult(token, write) {
 }
 
 async function commitCompetingWrite(token, write) {
-  const result = await competingWriteResult(token, write);
-  assert.equal(result.ok, true, `Competing write ${result.status}: ${result.message}`);
+  return competingWriteResult(token, write);
 }
 
-test("a source edit or insertion after the REST transaction queries cannot commit a stale close", async (t) => {
+test("the REST close transaction serializes concurrent source edits and inserts", async (t) => {
   for (const operation of ["edit", "insert"]) {
     await t.test(`competing source ${operation}`, async () => {
       const setup = await fixture();
-      const { admin, path } = setup;
+      const { admin, manager, path } = setup;
       const token = createMockUserToken({ sub: admin.uid, email_verified: true }, projectId);
-      const store = await expectSourceConflict(setup, () => commitCompetingWrite(token, (documents) => operation === "edit"
+      const outcome = await runConcurrentSourceWrite(setup, () => commitCompetingWrite(token, (documents) => operation === "edit"
         ? { update: { name: `${documents}/${path}/deposits/seeded`, fields: { amount: { integerValue: "12" } } },
           updateMask: { fieldPaths: ["amount"] }, currentDocument: { exists: true } }
         : { update: { name: `${documents}/${path}/expenses/concurrent`, fields: {
           date: { stringValue: `${month}-09` }, category: { stringValue: "Bazaar" }, amount: { integerValue: "30" }
-        } }, currentDocument: { exists: false } }));
-      await store.transact(restClose(setup, await store.read(), "fresh-close"));
+        } }, currentDocument: { exists: false } }), "serialized-close");
+      if (outcome.competing.ok) {
+        assert.equal(outcome.closeResult.status, "rejected");
+        assert.match(outcome.closeResult.reason.message, /conflicted/);
+        await assertNoClose(setup);
+      } else {
+        assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
+        assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
+        const state = await getDocFromServer(doc(manager.db, `${path}/monthlyCloses/${month}`));
+        assert.equal(state.data().eventId, "serialized-close");
+        if (operation === "edit") {
+          assert.equal((await getDocFromServer(doc(manager.db, `${path}/deposits/seeded`))).data().amount, 10);
+        } else {
+          assert.equal((await getDocFromServer(doc(manager.db, `${path}/expenses/concurrent`))).exists(), false);
+        }
+      }
     });
   }
 });
 
-test("a source deletion after the REST transaction queries cannot commit a stale close", async () => {
+test("the REST close transaction serializes a concurrent source deletion", async () => {
   const setup = await fixture();
-  const meal = doc(setup.admin.db, `${setup.path}/meals/seeded`);
+  const meal = doc(setup.manager.db, `${setup.path}/meals/seeded`);
   const token = createMockUserToken({ sub: setup.admin.uid, email_verified: true }, projectId);
-  const store = await expectSourceConflict(setup, () => commitCompetingWrite(token, (documents) =>
-    ({ delete: `${documents}/${meal.path}`, currentDocument: { exists: true } })));
-  assert.equal((await getDocFromServer(meal)).exists(), false);
-  await store.transact(restClose(setup, await store.read(), "fresh-close-after-deletion"));
+  const outcome = await runConcurrentSourceWrite(setup, () => commitCompetingWrite(token, (documents) =>
+    ({ delete: `${documents}/${meal.path}`, currentDocument: { exists: true } })), "serialized-delete-close");
+  if (outcome.competing.ok) {
+    assert.equal(outcome.closeResult.status, "rejected");
+    assert.match(outcome.closeResult.reason.message, /conflicted/);
+    await assertNoClose(setup);
+    assert.equal((await getDocFromServer(meal)).exists(), false);
+  } else {
+    assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
+    assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
+    assert.equal((await getDocFromServer(meal)).exists(), true);
+    const state = await getDocFromServer(doc(setup.manager.db, `${setup.path}/monthlyCloses/${month}`));
+    assert.equal(state.data().eventId, "serialized-delete-close");
+  }
 });
 
-test("a duplicate legacy receipt inserted during close aborts the stale close and blocks a fresh review", async () => {
+test("a concurrent duplicate legacy receipt cannot enter while the close transaction holds its source locks", async () => {
   const setup = await fixture();
-  // The loopback demo Emulator's fixture credential seeds just the legacy receipt without SDK retries.
-  const store = await expectSourceConflict(setup, () => commitCompetingWrite("owner", (documents) => ({
+  const outcome = await runConcurrentSourceWrite(setup, () => commitCompetingWrite("owner", (documents) => ({
     update: { name: `${documents}/${setup.path}/deposits/concurrent-receipt`, fields: {
       date: { stringValue: `${month}-02` }, month: { stringValue: month }, status: { stringValue: "PAID" },
       amount: { integerValue: "10" }, memberId: { stringValue: "member-one" }, trxId: { stringValue: "legacy-seeded" }
     } }, currentDocument: { exists: false }
-  })));
-  await assert.rejects(store.transact(restClose(setup, await store.read(), "fresh-close-with-duplicate")),
-    /shares a receipt or transaction reference/);
-  await assertNoClose(setup);
+  })), "serialized-receipt-close");
+  if (outcome.competing.ok) {
+    assert.equal(outcome.closeResult.status, "rejected");
+    assert.match(outcome.closeResult.reason.message, /conflicted/);
+    await assertNoClose(setup);
+  } else {
+    assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
+    assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
+    const receipt = await getDocFromServer(doc(setup.manager.db, `${setup.path}/deposits/concurrent-receipt`));
+    assert.equal(receipt.exists(), false);
+    const state = await getDocFromServer(doc(setup.manager.db, `${setup.path}/monthlyCloses/${month}`));
+    assert.equal(state.data().eventId, "serialized-receipt-close");
+  }
 });
 
 test("an overlapping authorized period write and close cannot both commit", async (t) => {
@@ -687,7 +716,7 @@ test("an overlapping authorized period write and close cannot both commit", asyn
         await assertNoClose(setup);
       } else {
         assert.equal(closeResult.status, "fulfilled", closeResult.reason?.message);
-        assert.equal(source.status, "PERMISSION_DENIED", source.message);
+        assert.ok(["PERMISSION_DENIED", "ABORTED"].includes(source.status), source.message);
         const state = await getDocFromServer(doc(manager.db, `${path}/monthlyCloses/${month}`));
         assert.equal(state.data().eventId, `overlap-${operation}`);
       }

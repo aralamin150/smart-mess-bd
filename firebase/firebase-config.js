@@ -34,4 +34,6 @@ const auth = getAuth(app);
 
 const db = getFirestore(app);
 
-export { app, auth, db };
+const functionsRegion = "asia-south1";
+
+export { app, auth, db, functionsRegion };

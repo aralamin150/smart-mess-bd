@@ -1,0 +1,20 @@
+{
+  "name": "smart-mess-bd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:rules": "node --test --test-concurrency=1 tests/*.rules.mjs",
+    "test:rules:emulator": "firebase emulators:exec --only auth,firestore \"npm run test:rules\"",
+    "test:backend": "npm --prefix functions test",
+    "build:backend": "npm --prefix functions run build",
+    "test:all": "npm run build:backend && npm test && npm run test:backend",
+    "prepare:hosting": "node tools/prepare-hosting.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.12.2",
+    "firebase-tools": "^15.27.0",
+    "fake-indexeddb": "6.0.0"
+  }
+}

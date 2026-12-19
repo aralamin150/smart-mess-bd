@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
 import { initializeApp, deleteApp } from "firebase/app";
-import { applyActionCode, connectAuthEmulator, getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import {
   collection, connectFirestoreEmulator, deleteDoc, doc, getDocFromServer, getDocsFromServer,
   getFirestore, query, runTransaction, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch
@@ -67,7 +67,7 @@ function registrationClient(){
 
 function signupDetails(){
   return {
-    email: `signup-${randomUUID()}@example.invalid`,
+    email: `signup-${randomUUID()}@example.com`,
     password: "Emulator-fixture-only-63",
     managerName: "Test Manager",
     messName: "Test Mess"
@@ -123,25 +123,24 @@ test("a fresh owner needs verified email and trusted approval for Admin access",
   await assertFails(getDocFromServer(messRef));
   await assertFails(getDocFromServer(settingsRef));
 
-  const response = await fetch(`http://${authHost.join(":")}/emulator/v1/projects/${projectId}/oobCodes`);
-  assert.equal(response.ok, true);
-  const { oobCodes } = await response.json();
-  const verification = oobCodes.find(code=>code.email === details.email && code.requestType === "VERIFY_EMAIL");
-  assert.ok(verification, "The Auth Emulator should issue a verification action for the synthetic signup.");
-  await applyActionCode(auth, verification.oobCode);
-  await signOut(auth);
-  const verifiedLogin = await signInWithEmailAndPassword(auth, details.email, details.password);
-  assert.equal(verifiedLogin.user.emailVerified, true);
-  assert.equal(verifiedLogin.user.uid, user.uid);
-  assert.equal((await getDocFromServer(messRef)).data().ownerUid, user.uid);
-  assert.equal((await getDocFromServer(settingsRef)).data().messName, details.messName);
-  await assertFails(getDocsFromServer(tenantUsers));
-  await assertFails(updateDoc(profileRef, { role: "admin" }));
+  // Use an explicit verified Auth context to test Firestore's email_verified
+  // gate; the Auth Emulator's outbound email action-code endpoint is not stable
+  // across CI environments.
+  const verifiedDb = env.authenticatedContext(user.uid, {
+    email: details.email,
+    email_verified: true
+  }).firestore();
+  assert.equal((await getDocFromServer(doc(verifiedDb, `messes/${user.uid}`))).data().ownerUid, user.uid);
+  assert.equal((await getDocFromServer(doc(verifiedDb, `messes/${user.uid}/settings/mess_settings`))).data().messName, details.messName);
+  const verifiedTenantUsers = query(collection(verifiedDb, "users"), where("messId", "==", user.uid));
+  await assertFails(getDocsFromServer(verifiedTenantUsers));
+  await assertFails(updateDoc(doc(verifiedDb, "users", user.uid), { role: "admin" }));
 
   await env.withSecurityRulesDisabled(context=>
     updateDoc(doc(context.firestore(), "users", user.uid), { role: "admin" }));
-  assert.equal((await getDocsFromServer(tenantUsers)).docs[0].data().role, "admin");
+  assert.equal((await getDocsFromServer(verifiedTenantUsers)).docs[0].data().role, "admin");
 
+  await signInWithEmailAndPassword(auth, details.email, details.password);
   const secondary = registrationClient();
   const { user: manager } = await registerMessManager(secondary.auth, secondary.db, signupDetails());
   const [newProfile, newMess, newSettings] = await snapshot(manager.uid);

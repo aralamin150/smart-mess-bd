@@ -1,7 +1,8 @@
 import { app, auth, db } from "../../firebase/firebase-config.js";
-import { managerRegistrationError, managerRegistrationMessage, registerMessManager } from "./manager-registration.js";
+import { manageRole, newRequestKey, provisionManagedUser, setUserStatus } from "./backend-client.js";
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   getAuth,
   sendEmailVerification,
   signOut
@@ -11,7 +12,7 @@ import {
   initializeApp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  collection, deleteDoc, doc, getDocFromServer, getDocs, getFirestore, query, setDoc, where
+  collection, doc, getDocFromServer, getDocs, query, where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const userCreationApp = getApps().find(
@@ -26,6 +27,7 @@ const roleField = document.getElementById("role");
 const messNameField = document.getElementById("messNameField");
 const messNameInput = document.getElementById("messName");
 let tenantUsers;
+let administratorProfile;
 
 async function loadAdministratorProfile(user){
   const profile = (await getDocFromServer(doc(db, "users", user.uid))).data();
@@ -83,35 +85,33 @@ userForm.addEventListener("submit", async(event)=>{
       return;
     }
 
-    if(isNewMessManager){
-      const result = await registerMessManager(userCreationAuth, getFirestore(userCreationApp), {
-        email, password, managerName: username, messName
-      });
-      showToast(managerRegistrationMessage(result), result.verificationError ? "error" : "success");
-    }else{
-      const { user } = await createUserWithEmailAndPassword(userCreationAuth, email, password);
-      await setDoc(doc(db, "users", user.uid), {
-        username,
-        email: user.email,
-        role: selectedRole,
-        status: "active",
+    const { user } = await createUserWithEmailAndPassword(userCreationAuth, email, password);
+    try{
+      await provisionManagedUser({
         messId: administratorProfile.messId,
-        accountType: "user",
-        createdAt: new Date().toISOString()
+        targetUid: user.uid,
+        username,
+        role: selectedRole,
+        mode: isNewMessManager ? "new_mess" : "existing_mess",
+        messName: isNewMessManager ? messName : undefined,
+        idempotencyKey: newRequestKey("provision-user")
       });
-      try{
-        await sendEmailVerification(user);
-        showToast("User Created Successfully");
-      }catch{
-        showToast("Account created, but verification email could not be sent. Please ask the user to sign in and retry.", "error");
-      }
+    }catch(error){
+      await deleteUser(user).catch(()=>{});
+      throw error;
+    }
+    try{
+      await sendEmailVerification(user);
+      showToast(isNewMessManager ? "New Mess Manager Created Successfully" : "User Created Successfully");
+    }catch{
+      showToast("Account created, but verification email could not be sent. Please ask the user to sign in and retry.", "error");
     }
 
     userForm.reset();
     messNameField.classList.add("d-none");
     messNameInput.required = false;
   }catch(error){
-    showToast(isNewMessManager ? managerRegistrationError(error) : "Failed To Create User", "error");
+    showToast(error.message || "Failed To Create User", "error");
     return;
   }finally{
     try{
@@ -152,6 +152,8 @@ async function loadUsers(){
             : data.role === "viewer"
               ? '<span class="badge bg-primary">Member</span>'
               : '<span class="badge bg-secondary">User</span>';
+      const currentPermissions = Array.isArray(data.permissions) ? data.permissions.join(",") : "";
+      const isDisabled = ["disabled", "Inactive"].includes(data.status);
 
       userTable.innerHTML += `
         <tr>
@@ -167,8 +169,10 @@ async function loadUsers(){
           <td>${roleBadge}</td>
           <td><span class="badge bg-success">${data.status || "Active"}</span></td>
           <td>
+            <button class="btn btn-outline-primary btn-sm me-1"
+              onclick="editUserAccess('${userDoc.id}', '${data.role || "viewer"}', '${currentPermissions}')">Access</button>
             <button class="btn btn-warning btn-sm me-1"
-              onclick="toggleUserStatus('${userDoc.id}')">Disable</button>
+              onclick="toggleUserStatus('${userDoc.id}', '${isDisabled ? "active" : "disabled"}')">${isDisabled ? "Activate" : "Disable"}</button>
             <button class="btn btn-danger btn-sm"
               onclick="deleteUser('${userDoc.id}')">Delete</button>
           </td>
@@ -185,18 +189,53 @@ if(searchUser){
   searchUser.addEventListener("input", loadUsers);
 }
 
-window.toggleUserStatus = ()=>{
-  alert("Disable Feature Coming Soon");
+window.toggleUserStatus = async(uid, status = "disabled")=>{
+  try{
+    await setUserStatus({
+      messId: administratorProfile.messId,
+      targetUid: uid,
+      status,
+      idempotencyKey: newRequestKey("user-status")
+    });
+    showToast(status === "disabled" ? "User Disabled" : "User Activated");
+    await loadUsers();
+  }catch(error){
+    console.error(error);
+    showToast(error.message || "Failed To Update User Status", "error");
+  }
+};
+
+window.editUserAccess = async(uid, currentRole, currentPermissions)=>{
+  const role = prompt("Role: admin, manager, or viewer", currentRole);
+  if(role === null) return;
+  const permissionsText = prompt(
+    "Permissions (comma-separated): view_meals, view_expenses, view_market, view_deposits, view_reports, view_member_directory",
+    currentPermissions || ""
+  );
+  if(permissionsText === null) return;
+  try{
+    await manageRole({
+      messId: administratorProfile.messId,
+      targetUid: uid,
+      role: role.trim().toLowerCase(),
+      permissions: permissionsText.split(",").map((permission)=>permission.trim()).filter(Boolean),
+      idempotencyKey: newRequestKey("role-change")
+    });
+    showToast("Role and permissions updated");
+    await loadUsers();
+  }catch(error){
+    console.error(error);
+    showToast(error.message || "Failed To Update Role", "error");
+  }
 };
 
 window.deleteUser = async(uid)=>{
-  if(!confirm("Delete this user?")){
+  if(!confirm("Disable this user? Historical records are retained.")){
     return;
   }
 
   try{
-    await deleteDoc(doc(db, "users", uid));
-    showToast("User Deleted Successfully");
+    await window.toggleUserStatus(uid, "disabled");
     await loadUsers();
   }catch(error){
     console.error(error);
@@ -210,11 +249,11 @@ try{
   if(!administrator?.emailVerified){
     window.location.replace("../../login.html");
   }else{
-    const profile = await loadAdministratorProfile(administrator);
-    if(!profile){
+      administratorProfile = await loadAdministratorProfile(administrator);
+    if(!administratorProfile){
       window.location.replace("../../dashboard.html");
     }else{
-      tenantUsers = query(collection(db, "users"), where("messId", "==", profile.messId));
+      tenantUsers = query(collection(db, "users"), where("messId", "==", administratorProfile.messId));
       await loadUsers();
     }
   }

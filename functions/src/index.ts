@@ -1,0 +1,840 @@
+import { createHash, randomUUID } from "node:crypto";
+import { initializeApp } from "firebase-admin/app";
+import { getAuth, type UserRecord } from "firebase-admin/auth";
+import {
+  FieldValue,
+  Timestamp,
+  getFirestore,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type QuerySnapshot
+} from "firebase-admin/firestore";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
+import { logger } from "firebase-functions";
+import { setGlobalOptions } from "firebase-functions/v2/options";
+import {
+  canonicalize,
+  assertDocumentId,
+  assertIdempotencyKey,
+  assertNonEmptyString,
+  isActiveMembership,
+  isRole,
+  normalizeEmail,
+  normalizePermissions,
+  type ProfileLike,
+  type Role
+} from "./core/security.js";
+import { validateRoleMutation, validateStatusMutation } from "./core/roles.js";
+import {
+  RECOVERY_COLLECTIONS,
+  MAX_RECOVERY_REFERENCES,
+  classifyRecovery,
+  normalizeBackup,
+  stripDocumentId,
+  summarizeClassification,
+  validateRecoveryApproval,
+  validateFinancialRelationships,
+  withDocumentId,
+  type BackupPayload,
+  type BackupRecord,
+  type RecoveryCollection,
+  type RecoveryReport
+} from "./core/recovery.js";
+
+initializeApp();
+const db = getFirestore();
+const adminAuth = getAuth();
+const REGION = process.env.FUNCTIONS_REGION || "asia-south1";
+const RATE_LIMIT_WINDOW_SECONDS = parsePositiveInt(process.env.RATE_LIMIT_WINDOW_SECONDS, 60, 3600);
+const RATE_LIMIT_MAX_REQUESTS = parsePositiveInt(process.env.RATE_LIMIT_MAX_REQUESTS, 30, 1000);
+const RECOVERY_PLAN_TTL_MINUTES = parsePositiveInt(process.env.RECOVERY_PLAN_TTL_MINUTES, 30, 1440);
+const CALLABLE_OPTIONS = { enforceAppCheck: process.env.ENFORCE_APP_CHECK === "true" };
+
+setGlobalOptions({
+  region: REGION,
+  maxInstances: 10,
+  memory: "256MiB",
+  timeoutSeconds: 120
+});
+
+function parsePositiveInt(value: string | undefined, fallback: number, maximum: number): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= maximum ? parsed : fallback;
+}
+
+function inputObject(data: unknown): Record<string, unknown> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new HttpsError("invalid-argument", "Request data must be an object.");
+  }
+  return data as Record<string, unknown>;
+}
+
+function requestUid(request: CallableRequest<unknown>): string {
+  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Authentication is required.");
+  if (request.auth.token.email_verified !== true) {
+    throw new HttpsError("permission-denied", "A verified email is required for this operation.");
+  }
+  return request.auth.uid;
+}
+
+function asProfile(snapshot: DocumentSnapshot, uid: string): ProfileLike & { uid: string } {
+  if (!snapshot.exists) throw new HttpsError("permission-denied", "The authenticated profile is unavailable.");
+  return { uid, ...(snapshot.data() as ProfileLike) };
+}
+
+function actorFromSnapshot(
+  snapshot: DocumentSnapshot,
+  uid: string,
+  messId: string,
+  allowedRoles: Role[]
+): ProfileLike & { uid: string; messId: string; role: Role } {
+  const profile = asProfile(snapshot, uid);
+  if (profile.messId !== messId || !isActiveMembership(profile) ||
+      !isRole(profile.role) || !allowedRoles.includes(profile.role)) {
+    throw new HttpsError("permission-denied", "The authenticated account is no longer authorized for this Mess.");
+  }
+  return { ...profile, messId, role: profile.role };
+}
+
+async function requireActor(
+  request: CallableRequest<unknown>,
+  messIdInput: unknown,
+  allowedRoles: Role[]
+): Promise<ProfileLike & { uid: string; messId: string; role: Role }> {
+  const uid = requestUid(request);
+  let messId: string;
+  try {
+    messId = assertDocumentId(messIdInput, "messId");
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "messId is invalid.");
+  }
+  const [profileSnapshot, messSnapshot] = await Promise.all([
+    db.doc(`users/${uid}`).get(),
+    db.doc(`messes/${messId}`).get()
+  ]);
+  const profile = asProfile(profileSnapshot, uid);
+  if (!messSnapshot.exists || typeof messSnapshot.data()?.ownerUid !== "string") {
+    throw new HttpsError("permission-denied", "The requested Mess does not exist or has no owner.");
+  }
+  if (profile.messId !== messId || !isActiveMembership(profile) || !isRole(profile.role) || !allowedRoles.includes(profile.role)) {
+    throw new HttpsError("permission-denied", "The authenticated account is not authorized for this Mess.");
+  }
+  return { ...profile, messId, role: profile.role };
+}
+
+function hashValue(value: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonicalize(value)))
+    .digest("hex");
+}
+
+function idempotencyRef(messId: string, operation: string, key: string): DocumentReference {
+  return db.doc(`messes/${messId}/operationIdempotency/${hashValue(`${operation}:${key}`)}`);
+}
+
+function rateLimitRef(messId: string, uid: string, operation: string, bucket: number): DocumentReference {
+  return db.doc(`messes/${messId}/securityRateLimits/${hashValue(`${uid}:${operation}:${bucket}`)}`);
+}
+
+async function consumeRateLimit(messId: string, uid: string, operation: string): Promise<void> {
+  const bucket = Math.floor(Date.now() / 1000 / RATE_LIMIT_WINDOW_SECONDS);
+  const ref = rateLimitRef(messId, uid, operation, bucket);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ref);
+    const currentCount = snapshot.exists && Number(snapshot.data()?.count) || 0;
+    if (currentCount >= RATE_LIMIT_MAX_REQUESTS) {
+      throw new HttpsError("resource-exhausted", "Too many requests. Please retry later.");
+    }
+    transaction.set(ref, {
+      uid,
+      operation,
+      bucket,
+      count: currentCount + 1,
+      expiresAt: Timestamp.fromMillis((bucket + 1) * RATE_LIMIT_WINDOW_SECONDS * 1000),
+      updatedAt: FieldValue.serverTimestamp()
+    }, { merge: true });
+  });
+}
+
+function mapUnexpectedError(error: unknown, context: string): HttpsError {
+  if (error instanceof HttpsError) return error;
+  logger.error(context, {
+    errorType: error instanceof Error ? error.name : "unknown",
+    errorCode: error instanceof Error && "code" in error ? String(error.code) : undefined
+  });
+  return new HttpsError("internal", "The secure backend operation could not be completed.");
+}
+
+function activeAdminCount(snapshot: QuerySnapshot): number {
+  return snapshot.docs.filter((doc) => {
+    const data = doc.data();
+    return data.role === "admin" && isActiveMembership(data);
+  }).length;
+}
+
+function parseRoleRequest(data: Record<string, unknown>): {
+  messId: string;
+  targetUid: string;
+  role?: unknown;
+  permissions?: unknown;
+  idempotencyKey: string;
+} {
+  try {
+    return {
+      messId: assertDocumentId(data.messId, "messId"),
+      targetUid: assertDocumentId(data.targetUid, "targetUid"),
+      role: data.role,
+      permissions: data.permissions,
+      idempotencyKey: assertIdempotencyKey(data.idempotencyKey)
+    };
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Invalid role request.");
+  }
+}
+
+function parseStatusRequest(data: Record<string, unknown>): {
+  messId: string;
+  targetUid: string;
+  status: "active" | "disabled";
+  idempotencyKey: string;
+} {
+  try {
+    const status = data.status;
+    if (status !== "active" && status !== "disabled") throw new Error("status is invalid.");
+    return {
+      messId: assertDocumentId(data.messId, "messId"),
+      targetUid: assertDocumentId(data.targetUid, "targetUid"),
+      status,
+      idempotencyKey: assertIdempotencyKey(data.idempotencyKey)
+    };
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Invalid status request.");
+  }
+}
+
+function roleAuditData(
+  messId: string,
+  actor: ProfileLike & { uid: string; role: Role },
+  targetUid: string,
+  action: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  targetMemberId: string | null = null
+): Record<string, unknown> {
+  return {
+    recordType: "role",
+    messId,
+    actorUid: actor.uid,
+    actorRole: actor.role,
+    targetUid,
+    targetMemberId,
+    action,
+    before,
+    after,
+    createdAt: FieldValue.serverTimestamp()
+  };
+}
+
+export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = parseRoleRequest(inputObject(request.data));
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  if (actor.uid === data.targetUid) throw new HttpsError("permission-denied", "An account cannot change its own role.");
+  await consumeRateLimit(data.messId, actor.uid, "manageRole");
+
+  try {
+    const requestHash = hashValue({ actorUid: actor.uid, messId: data.messId, targetUid: data.targetUid, role: data.role, permissions: data.permissions });
+    const result = await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(data.messId, "manageRole", data.idempotencyKey);
+      const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const targetSnapshot = await transaction.get(db.doc(`users/${data.targetUid}`));
+      const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"]);
+      const operationSnapshot = await transaction.get(operationRef);
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) {
+          throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
+        }
+        return operationSnapshot.data()?.result;
+      }
+      const target = asProfile(targetSnapshot, data.targetUid);
+      let targetMember: (ProfileLike & { authUid?: string; accessStatus?: string }) | null = null;
+      let targetMemberRef: DocumentReference | null = null;
+      if (target.memberId) {
+        targetMemberRef = db.doc(`messes/${data.messId}/members/${target.memberId}`);
+        const targetMemberSnapshot = await transaction.get(targetMemberRef);
+        if (targetMemberSnapshot.exists) targetMember = targetMemberSnapshot.data() as ProfileLike & { authUid?: string; accessStatus?: string };
+      }
+      const admins = await transaction.get(
+        db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")
+      );
+      const validated = validateRoleMutation(
+        currentActor,
+        target,
+        targetMember,
+        data,
+        activeAdminCount(admins)
+      );
+      const before = {
+        role: target.role,
+        permissions: normalizePermissions(target.permissions),
+        status: target.status ?? "active"
+      };
+      const after = { role: validated.role, permissions: validated.permissions, status: target.status ?? "active" };
+      const update = {
+        role: validated.role,
+        permissions: validated.permissions,
+        roleUpdatedAt: FieldValue.serverTimestamp(),
+        roleUpdatedBy: actor.uid
+      };
+      transaction.update(db.doc(`users/${data.targetUid}`), update);
+      if (targetMemberRef && targetMember) {
+        transaction.update(targetMemberRef, {
+          role: validated.role,
+          permissions: validated.permissions,
+          roleUpdatedAt: FieldValue.serverTimestamp(),
+          roleUpdatedBy: actor.uid
+        });
+      }
+      const auditRef = db.collection(`messes/${data.messId}/membershipAudit`).doc();
+      transaction.create(auditRef, roleAuditData(
+        data.messId,
+        currentActor,
+        data.targetUid,
+        validated.action,
+        before,
+        after,
+        target.memberId ?? null
+      ));
+      const response = {
+        messId: data.messId,
+        targetUid: data.targetUid,
+        role: validated.role,
+        permissions: validated.permissions,
+        auditId: auditRef.id,
+        action: validated.action
+      };
+      transaction.create(operationRef, {
+        operation: "manageRole",
+        requestHash,
+        result: response,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      return response;
+    });
+    return result;
+  } catch (error) {
+    throw mapUnexpectedError(error, "manageRole failed");
+  }
+});
+
+export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = parseStatusRequest(inputObject(request.data));
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  await consumeRateLimit(data.messId, actor.uid, "setUserStatus");
+  try {
+    const requestHash = hashValue({ actorUid: actor.uid, ...data });
+    return await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(data.messId, "setUserStatus", data.idempotencyKey);
+      const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"]);
+      const operationSnapshot = await transaction.get(operationRef);
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
+        return operationSnapshot.data()?.result;
+      }
+      const targetRef = db.doc(`users/${data.targetUid}`);
+      const targetSnapshot = await transaction.get(targetRef);
+      const admins = await transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin"));
+      const target = asProfile(targetSnapshot, data.targetUid);
+      const validated = validateStatusMutation(
+        currentActor,
+        target,
+        data.messId,
+        data.targetUid,
+        data.status,
+        activeAdminCount(admins)
+      );
+      const auditRef = db.collection(`messes/${data.messId}/membershipAudit`).doc();
+      transaction.update(targetRef, {
+        status: validated.status,
+        statusUpdatedAt: FieldValue.serverTimestamp(),
+        statusUpdatedBy: actor.uid
+      });
+      transaction.create(auditRef, roleAuditData(
+        data.messId,
+        currentActor,
+        data.targetUid,
+        validated.action,
+        { status: target.status ?? "active", role: target.role },
+        { status: validated.status, role: target.role },
+        target.memberId ?? null
+      ));
+      const response = { messId: data.messId, targetUid: data.targetUid, status: validated.status, auditId: auditRef.id };
+      transaction.create(operationRef, { operation: "setUserStatus", requestHash, result: response, createdAt: FieldValue.serverTimestamp() });
+      return response;
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "setUserStatus failed");
+  }
+});
+
+function parseProvisionRequest(data: Record<string, unknown>): {
+  messId: string;
+  targetUid: string;
+  username: string;
+  role: "admin" | "manager" | "mess_manager";
+  mode: "existing_mess" | "new_mess";
+  messName?: string;
+  idempotencyKey: string;
+} {
+  try {
+    const role = data.role;
+    if (role !== "admin" && role !== "manager" && role !== "mess_manager") throw new Error("role is invalid.");
+    const mode = data.mode ?? (role === "mess_manager" ? "new_mess" : "existing_mess");
+    if (mode !== "existing_mess" && mode !== "new_mess") throw new Error("mode is invalid.");
+    if (mode === "new_mess" && role !== "mess_manager") throw new Error("new_mess mode requires mess_manager role.");
+    return {
+      messId: assertDocumentId(data.messId, "messId"),
+      targetUid: assertDocumentId(data.targetUid, "targetUid"),
+      username: assertNonEmptyString(data.username, "username", 120),
+      role,
+      mode,
+      messName: mode === "new_mess" ? assertNonEmptyString(data.messName, "messName", 160) : undefined,
+      idempotencyKey: assertIdempotencyKey(data.idempotencyKey)
+    };
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Invalid user provisioning request.");
+  }
+}
+
+function safeUserEmail(user: UserRecord): string {
+  if (!user.email) throw new HttpsError("failed-precondition", "The target account has no email address.");
+  return normalizeEmail(user.email);
+}
+
+export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = parseProvisionRequest(inputObject(request.data));
+  const actor = await requireActor(request, data.messId, ["admin"]);
+  if (actor.uid === data.targetUid) throw new HttpsError("permission-denied", "An account cannot provision itself.");
+  await consumeRateLimit(data.messId, actor.uid, "provisionManagedUser");
+  let targetUser: UserRecord;
+  try {
+    targetUser = await adminAuth.getUser(data.targetUid);
+    const email = safeUserEmail(targetUser);
+    const requestHash = hashValue({ actorUid: actor.uid, ...data, email });
+    return await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(data.messId, "provisionManagedUser", data.idempotencyKey);
+      const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin"]);
+      const operationSnapshot = await transaction.get(operationRef);
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
+        return operationSnapshot.data()?.result;
+      }
+      const targetProfileRef = db.doc(`users/${data.targetUid}`);
+      const targetProfileSnapshot = await transaction.get(targetProfileRef);
+      if (targetProfileSnapshot.exists) throw new HttpsError("already-exists", "The target account already has a profile.");
+      const targetMessId = data.mode === "new_mess" ? data.targetUid : data.messId;
+      const targetMessRef = db.doc(`messes/${targetMessId}`);
+      const targetSettingsRef = db.doc(`messes/${targetMessId}/settings/mess_settings`);
+      if (data.mode === "new_mess") {
+        const targetMessSnapshot = await transaction.get(targetMessRef);
+        const targetSettingsSnapshot = await transaction.get(targetSettingsRef);
+        if (targetMessSnapshot.exists || targetSettingsSnapshot.exists) throw new HttpsError("already-exists", "The target Mess already exists.");
+      }
+      const role = data.mode === "new_mess" ? "manager" : data.role;
+      const accountType = data.mode === "new_mess" ? "mess_manager" : "user";
+      transaction.create(targetProfileRef, {
+        username: data.username,
+        email,
+        role,
+        accountType,
+        messId: targetMessId,
+        status: "active",
+        permissions: [],
+        createdAt: FieldValue.serverTimestamp(),
+        createdBy: currentActor.uid
+      });
+      if (data.mode === "new_mess") {
+        transaction.create(targetMessRef, {
+          name: data.messName,
+          ownerUid: data.targetUid,
+          createdAt: FieldValue.serverTimestamp(),
+          createdBy: currentActor.uid
+        });
+        transaction.create(targetSettingsRef, { messName: data.messName, adminName: data.username });
+      }
+      const auditRef = db.collection(`messes/${targetMessId}/membershipAudit`).doc();
+      transaction.create(auditRef, {
+        recordType: "role",
+        messId: targetMessId,
+        actorUid: currentActor.uid,
+        actorRole: currentActor.role,
+        targetUid: data.targetUid,
+        action: "user_provisioned",
+        before: null,
+        after: { role, accountType, email },
+        createdAt: FieldValue.serverTimestamp()
+      });
+      const response = { targetUid: data.targetUid, messId: targetMessId, role, accountType, auditId: auditRef.id };
+      transaction.create(operationRef, { operation: "provisionManagedUser", requestHash, result: response, createdAt: FieldValue.serverTimestamp() });
+      return response;
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "provisionManagedUser failed");
+  }
+});
+
+interface RecoveryRef {
+  key: string;
+  collection: RecoveryCollection;
+  id: string;
+  ref: DocumentReference;
+}
+
+function recoveryRefs(messId: string, payload: BackupPayload): RecoveryRef[] {
+  const refs: RecoveryRef[] = [];
+  const keys = new Set<string>();
+  const add = (collection: RecoveryCollection, id: unknown): void => {
+    if (typeof id !== "string") return;
+    try { assertDocumentId(id, "related document ID"); } catch { return; }
+    const key = `${collection}/${id}`;
+    if (keys.has(key)) return;
+    keys.add(key);
+    refs.push({ key, collection, id, ref: db.doc(`messes/${messId}/${collection}/${id}`) });
+  };
+  for (const collection of RECOVERY_COLLECTIONS) {
+    for (const record of payload.collections[collection] ?? []) {
+      add(collection, record.id);
+      if (collection === "deposits") {
+        add("members", record.memberId);
+        add("fundTransactions", record.fundTransactionId);
+      } else if (collection === "personalExpenses") {
+        add("members", record.payingMemberId ?? record.memberId);
+      } else if (collection === "fundTransactions") {
+        add("members", record.memberId);
+        const relatedCollection = record.type === "member_deposit"
+          ? "deposits"
+          : record.type === "personal_reimbursement"
+            ? "personalExpenses"
+            : ["market_payment", "fixed_expense_payment"].includes(String(record.type))
+              ? "expenses"
+              : ["adjustment_in", "adjustment_out"].includes(String(record.type))
+                ? "fundReconciliations"
+                : null;
+        if (relatedCollection) add(relatedCollection as RecoveryCollection, record.relatedRecordId);
+      } else if (collection === "fundReconciliations") {
+        add("fundTransactions", record.adjustmentTransactionId);
+      }
+    }
+  }
+  return refs;
+}
+
+async function existingRecoveryRecords(refs: RecoveryRef[]): Promise<Map<string, Record<string, unknown>>> {
+  const snapshots = await Promise.all(refs.map(({ ref }) => ref.get()));
+  const existing = new Map<string, Record<string, unknown>>();
+  snapshots.forEach((snapshot, index) => {
+    if (snapshot.exists) existing.set(refs[index].key, snapshot.data() as Record<string, unknown>);
+  });
+  return existing;
+}
+
+function availableRecoveryIds(
+  payload: BackupPayload,
+  existing: Map<string, Record<string, unknown>>
+): Map<string, Set<string>> {
+  const available = new Map<string, Set<string>>();
+  for (const collection of RECOVERY_COLLECTIONS) {
+    available.set(collection, new Set((payload.collections[collection] ?? []).map((record) => record.id)));
+  }
+  for (const key of existing.keys()) {
+    const separator = key.indexOf("/");
+    const collection = key.slice(0, separator);
+    const id = key.slice(separator + 1);
+    if (!available.has(collection)) available.set(collection, new Set());
+    available.get(collection)?.add(id);
+  }
+  return available;
+}
+
+async function prepareRecovery(messId: string, input: unknown): Promise<{
+  payload: BackupPayload | null;
+  report: RecoveryReport;
+  existing: Map<string, Record<string, unknown>>;
+  classification: ReturnType<typeof classifyRecovery> | null;
+}> {
+  const normalized = normalizeBackup(input, messId);
+  if (!normalized.payload) return { payload: null, report: normalized.report, existing: new Map(), classification: null };
+  const refs = recoveryRefs(messId, normalized.payload);
+  if (refs.length > MAX_RECOVERY_REFERENCES) {
+    normalized.report.valid = false;
+    normalized.report.issues.push({
+      code: "recovery_reference_limit",
+      message: `Recovery references exceed the safe transaction limit of ${MAX_RECOVERY_REFERENCES}.`
+    });
+    return { payload: normalized.payload, report: normalized.report, existing: new Map(), classification: null };
+  }
+  const existing = await existingRecoveryRecords(refs);
+  const classification = classifyRecovery(normalized.payload, existing);
+  const relationshipIssues = validateFinancialRelationships(normalized.payload, availableRecoveryIds(normalized.payload, existing), existing);
+  const report = summarizeClassification(normalized.report, classification);
+  report.issues.push(...relationshipIssues);
+  report.valid = report.valid && relationshipIssues.length === 0;
+  report.digest = hashValue(normalized.payload);
+  return { payload: normalized.payload, report, existing, classification };
+}
+
+function parseRecoveryRequest(data: Record<string, unknown>, execute = false): {
+  messId: string;
+  backup: unknown;
+  idempotencyKey: string;
+  planId?: string;
+} {
+  try {
+    return {
+      messId: assertDocumentId(data.messId, "messId"),
+      backup: data.backup,
+      idempotencyKey: assertIdempotencyKey(data.idempotencyKey),
+      planId: execute ? assertDocumentId(data.planId, "planId") : undefined
+    };
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Invalid recovery request.");
+  }
+}
+
+export const createTenantBackup = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = inputObject(request.data);
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  await consumeRateLimit(actor.messId, actor.uid, "createTenantBackup");
+  try {
+    const collections: Record<string, Array<Record<string, unknown>>> = {};
+    let totalRecords = 0;
+    for (const collection of RECOVERY_COLLECTIONS) {
+      const snapshot = await db.collection(`messes/${actor.messId}/${collection}`).get();
+      collections[collection] = snapshot.docs.map((doc) => withDocumentId(doc.id, doc.data()));
+      totalRecords += collections[collection].length;
+      if (totalRecords > 5000) throw new HttpsError("resource-exhausted", "Backup is too large for a callable response.");
+    }
+    const usersSnapshot = await db.collection("users").where("messId", "==", actor.messId).get();
+    collections.users = usersSnapshot.docs.map((doc) => {
+      const data = doc.data();
+      return withDocumentId(doc.id, {
+        username: data.username ?? null,
+        email: data.email ?? null,
+        role: data.role ?? null,
+        accountType: data.accountType ?? null,
+        messId: data.messId ?? null,
+        memberId: data.memberId ?? null,
+        status: data.status ?? "active",
+        permissions: data.permissions ?? []
+      });
+    });
+    return {
+      metadata: {
+        schemaVersion: "2.7.1-P10-backend",
+        tenantId: actor.messId,
+        createdAt: new Date().toISOString(),
+        createdBy: actor.uid,
+        recordCount: Object.fromEntries(Object.entries(collections).map(([key, rows]) => [key, rows.length]))
+      },
+      collections
+    };
+  } catch (error) {
+    throw mapUnexpectedError(error, "createTenantBackup failed");
+  }
+});
+
+export const dryRunRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = parseRecoveryRequest(inputObject(request.data));
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  await consumeRateLimit(actor.messId, actor.uid, "dryRunRecovery");
+  const prepared = await prepareRecovery(actor.messId, data.backup);
+  if (!prepared.payload || !prepared.report.valid) return { planId: null, report: prepared.report };
+  try {
+    const requestHash = hashValue({ actorUid: actor.uid, messId: actor.messId, digest: prepared.report.digest });
+    const result = await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(actor.messId, "dryRunRecovery", data.idempotencyKey);
+      const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const tenantSnapshot = await transaction.get(db.doc(`messes/${actor.messId}`));
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, actor.messId, ["admin", "manager"]);
+      const operationSnapshot = await transaction.get(operationRef);
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another recovery.");
+        return operationSnapshot.data()?.result;
+      }
+      const planId = `recovery-${randomUUID()}`;
+      const planRef = db.doc(`messes/${actor.messId}/recoveryPlans/${planId}`);
+      const auditRef = db.collection(`messes/${actor.messId}/membershipAudit`).doc();
+      const report = { ...prepared.report, initiatedBy: currentActor.uid, initiatedByRole: currentActor.role, approvalRequired: true };
+      transaction.create(planRef, {
+        planId,
+        messId: actor.messId,
+        status: "validated",
+        digest: prepared.report.digest,
+        report,
+        initiatedBy: currentActor.uid,
+        initiatedByRole: currentActor.role,
+        createdAt: FieldValue.serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(Date.now() + RECOVERY_PLAN_TTL_MINUTES * 60 * 1000)
+      });
+      transaction.create(auditRef, {
+        recordType: "recovery",
+        messId: actor.messId,
+        actorUid: currentActor.uid,
+        actorRole: currentActor.role,
+        action: "recovery_dry_run",
+        recordId: planId,
+        before: null,
+        after: { digest: prepared.report.digest, candidates: prepared.report.candidates },
+        createdAt: FieldValue.serverTimestamp()
+      });
+      const response = { planId, report };
+      transaction.create(operationRef, { operation: "dryRunRecovery", requestHash, result: response, createdAt: FieldValue.serverTimestamp() });
+      return response;
+    });
+    return result;
+  } catch (error) {
+    throw mapUnexpectedError(error, "dryRunRecovery failed");
+  }
+});
+
+function recoveryWriteData(record: BackupRecord, recoveryId: string, actorUid: string): Record<string, unknown> {
+  return {
+    ...stripDocumentId(record),
+    recoveredFrom: recoveryId,
+    recoveredBy: actorUid,
+    recoveredAt: FieldValue.serverTimestamp()
+  };
+}
+
+export const executeRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = parseRecoveryRequest(inputObject(request.data), true);
+  const actor = await requireActor(request, data.messId, ["admin"]);
+  await consumeRateLimit(actor.messId, actor.uid, "executeRecovery");
+  const prepared = await prepareRecovery(actor.messId, data.backup);
+  if (!prepared.payload || !prepared.report.valid) {
+    throw new HttpsError("failed-precondition", "Recovery validation failed. No records were changed.", prepared.report);
+  }
+  try {
+    const planRef = db.doc(`messes/${actor.messId}/recoveryPlans/${data.planId}`);
+    const requestHash = hashValue({ actorUid: actor.uid, messId: actor.messId, planId: data.planId, digest: prepared.report.digest });
+    return await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(actor.messId, "executeRecovery", data.idempotencyKey);
+      const operationSnapshot = await transaction.get(operationRef);
+      const currentPlanSnapshot = await transaction.get(planRef);
+      if (!currentPlanSnapshot.exists) throw new HttpsError("not-found", "Recovery plan was not found.");
+      const currentPlan = currentPlanSnapshot.data() as Record<string, unknown>;
+      if (currentPlan.messId !== actor.messId || currentPlan.digest !== prepared.report.digest) {
+        throw new HttpsError("failed-precondition", "The recovery payload does not match the validated plan.");
+      }
+      let initiatorUid: string;
+      try {
+        initiatorUid = assertDocumentId(currentPlan.initiatedBy, "recovery initiator");
+      } catch (error) {
+        throw new HttpsError("failed-precondition", error instanceof Error ? error.message : "Recovery initiator is invalid.");
+      }
+      const approverSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const initiatorSnapshot = await transaction.get(db.doc(`users/${initiatorUid}`));
+      const tenantSnapshot = await transaction.get(db.doc(`messes/${actor.messId}`));
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentApprover = actorFromSnapshot(approverSnapshot, actor.uid, actor.messId, ["admin"]);
+      const currentInitiator = asProfile(initiatorSnapshot, initiatorUid);
+      try {
+        validateRecoveryApproval(currentInitiator, currentApprover, actor.messId);
+      } catch (error) {
+        throw new HttpsError("permission-denied", error instanceof Error ? error.message : "A different active Admin must approve the recovery.");
+      }
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another recovery.");
+        return operationSnapshot.data()?.result;
+      }
+      if (currentPlan.status === "completed") return currentPlan.report;
+      if (currentPlan.status !== "validated") throw new HttpsError("failed-precondition", "The recovery plan is no longer executable.");
+      if (currentPlan.expiresAt instanceof Timestamp && currentPlan.expiresAt.toMillis() < Date.now()) {
+        throw new HttpsError("deadline-exceeded", "The recovery plan has expired or no longer matches its validated payload.");
+      }
+      const refs = recoveryRefs(actor.messId, prepared.payload as BackupPayload);
+      const currentExisting = new Map<string, Record<string, unknown>>();
+      const snapshots: DocumentSnapshot[] = [];
+      for (const entry of refs) snapshots.push(await transaction.get(entry.ref));
+      snapshots.forEach((snapshot, index) => {
+        if (snapshot.exists) currentExisting.set(refs[index].key, snapshot.data() as Record<string, unknown>);
+      });
+      const classification = classifyRecovery(prepared.payload as BackupPayload, currentExisting);
+      const relationshipIssues = validateFinancialRelationships(prepared.payload as BackupPayload, availableRecoveryIds(prepared.payload as BackupPayload, currentExisting), currentExisting);
+      if (classification.conflicts.length || relationshipIssues.length) {
+        throw new HttpsError("aborted", "Recovery detected a concurrent change or conflicting financial relationship. No records were changed.", {
+          ...summarizeClassification(prepared.report, classification),
+          issues: [...prepared.report.issues, ...relationshipIssues]
+        });
+      }
+      for (const entry of classification.restore) {
+        transaction.create(db.doc(`messes/${actor.messId}/${entry.collection}/${entry.record.id}`), recoveryWriteData(entry.record, data.planId as string, actor.uid));
+      }
+      const recoveryAuditRef = db.collection(`messes/${actor.messId}/membershipAudit`).doc();
+      transaction.create(recoveryAuditRef, {
+        recordType: "recovery",
+        messId: actor.messId,
+        actorUid: currentApprover.uid,
+        actorRole: currentApprover.role,
+        action: "recovery_completed",
+        recordId: data.planId,
+        before: { status: "validated" },
+        after: { status: "completed", restored: classification.restore.length, duplicate: classification.duplicate.length },
+        initiatedBy: currentPlan.initiatedBy,
+        approvedBy: currentApprover.uid,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      const report = {
+        ...summarizeClassification(prepared.report, classification),
+        initiatedBy: currentPlan.initiatedBy,
+        approvedBy: currentApprover.uid,
+        recoveryAuditId: recoveryAuditRef.id,
+        completedAt: new Date().toISOString()
+      };
+      transaction.update(planRef, {
+        status: "completed",
+        approvedBy: currentApprover.uid,
+        completedAt: FieldValue.serverTimestamp(),
+        report
+      });
+      transaction.create(operationRef, { operation: "executeRecovery", requestHash, result: report, createdAt: FieldValue.serverTimestamp() });
+      return report;
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "executeRecovery failed");
+  }
+});
+
+export const getRecoveryReport = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = inputObject(request.data);
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  let planId: string;
+  try {
+    planId = assertDocumentId(data.planId, "planId");
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "planId is invalid.");
+  }
+  const snapshot = await db.doc(`messes/${actor.messId}/recoveryPlans/${planId}`).get();
+  if (!snapshot.exists) throw new HttpsError("not-found", "Recovery plan was not found.");
+  const plan = snapshot.data() as Record<string, unknown>;
+  if (plan.messId !== actor.messId) throw new HttpsError("permission-denied", "Cross-Mess recovery access is not allowed.");
+  return plan;
+});

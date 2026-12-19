@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mess User Directory | Smart Mess BD</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css"><link rel="stylesheet" href="assets/css/darkmode.css"><link rel="stylesheet" href="assets/css/responsive.css">
+<style>
+body{background:#f6f8fb;color:#172033}.users-shell{max-width:1180px;margin:0 auto;padding:28px 16px 60px}.users-hero{background:linear-gradient(135deg,#001f3f,#008f4c);color:#fff;border-radius:24px;padding:26px;margin-bottom:22px}.users-panel{background:#fff;border:1px solid #e3e8ef;border-radius:18px;padding:22px;box-shadow:0 8px 22px rgba(15,23,42,.06)}.users-table{width:100%;border-collapse:collapse}.users-table th,.users-table td{padding:12px 10px;border-bottom:1px solid #edf0f3;text-align:left;vertical-align:middle}.users-table th{font-size:.8rem;text-transform:uppercase;color:#64748b}.user-avatar{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e7f5ed;color:#006b3c;font-weight:700;margin-right:8px}.users-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}@media(max-width:700px){.users-shell{padding:16px 12px 40px}.users-hero{padding:20px}.users-table{font-size:.9rem;white-space:nowrap}}
+</style></head><body>
+<main class="users-shell">
+<section class="users-hero d-flex flex-wrap justify-content-between align-items-start gap-3"><div><p class="mb-2 opacity-75">Mess administration</p><h1 class="h2 mb-2">User Directory</h1><p class="mb-0">Manage Mess accounts securely. Role and status changes are validated and audited by the backend.</p></div><a class="btn btn-light" href="admin-dashboard.html">Back to Admin Dashboard</a></section>
+<div id="usersState" class="alert alert-info" role="status">Verifying administrator access…</div>
+<section id="usersContent" class="users-panel" hidden>
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3"><div><h2 class="h5 mb-1">Mess accounts</h2><p class="text-muted small mb-0">Change member roles, Viewer permissions and account status. The backend enforces authorization and last-Admin protection.</p></div><input id="usersSearch" class="form-control" style="max-width:320px" type="search" placeholder="Search name, email, role or status" aria-label="Search users"></div>
+<div class="table-responsive"><table class="users-table"><thead><tr><th>Account</th><th>Email</th><th>Role</th><th>Status</th><th>Account type</th><th>Manage</th></tr></thead><tbody id="usersRows"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+<div class="users-pagination"><button id="usersPrev" class="btn btn-outline-secondary btn-sm" type="button" disabled>Previous</button><span id="usersPageInfo" class="small text-muted" aria-live="polite">Page 1 of 1</span><button id="usersNext" class="btn btn-outline-secondary btn-sm" type="button" disabled>Next</button></div>
+<p id="usersLimitNote" class="small text-muted mt-3 mb-0"></p>
+</section></main>
+<script type="module" src="assets/js/admin-users.js"></script><script src="assets/js/sidebar.js" data-desktop-sidebar></script><script src="assets/js/display-controls.js"></script>
+</body></html>
