@@ -32,7 +32,9 @@ function currencyData(data: Record<string, unknown>) {
   const currencyCode = data.currencyCode;
   if (typeof currencyCode !== "string" || !CURRENCIES.has(currencyCode)) throw new HttpsError("invalid-argument","Unsupported currency code.");
   const startDate = data.startDate;
-  if (typeof startDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || Number.isNaN(Date.parse(startDate+"T00:00:00Z"))) throw new HttpsError("invalid-argument","A valid period start date is required.");
+  if (typeof startDate !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) ||
+      new Date(startDate+"T00:00:00Z").toISOString().slice(0,10) !== startDate ||
+      startDate > new Date().toISOString().slice(0,10)) throw new HttpsError("invalid-argument","A valid start date not later than today is required.");
   const currencySymbol = typeof data.currencySymbol === "string" ? data.currencySymbol.trim() : "";
   if (!currencySymbol || currencySymbol.length > 8) throw new HttpsError("invalid-argument","A valid currency symbol is required.");
   return {currencyCode,currencySymbol,startDate};
