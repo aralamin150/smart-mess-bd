@@ -794,6 +794,10 @@ async function persistCategoryRegistry(nextCategories,action,recordId,before,aft
     }
     transaction.set(registryRef,{
       categories:nextCategories,
+      fixedCategoryNames:nextCategories.filter((item)=>item.type === "fixed" && item.active)
+        .flatMap((item)=>[item.name,...item.aliases]),
+      personalCategoryNames:nextCategories.filter((item)=>item.type === "personal" && item.active)
+        .flatMap((item)=>[item.name,...item.aliases]),
       revision:currentRevision+1,
       updatedBy:auth.currentUser.uid,
       updatedAt:serverTimestamp()
