@@ -127,7 +127,7 @@ test("a fresh owner needs verified email and trusted approval for Admin access",
   assert.equal(response.ok, true);
   const { oobCodes } = await response.json();
   const verification = oobCodes.find(code=>code.email === details.email && code.requestType === "VERIFY_EMAIL");
-  assert.ok(verification, "The Auth Emulator should issue a verification action for the synthetic signup.");
+  assert.ok(verification, `The Auth Emulator should issue a verification action for ${details.email}; received ${JSON.stringify(oobCodes)}`);
   await applyActionCode(auth, verification.oobCode);
   await signOut(auth);
   const verifiedLogin = await signInWithEmailAndPassword(auth, details.email, details.password);
