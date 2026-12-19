@@ -107,6 +107,35 @@ form.addEventListener("submit", async(event)=>{
     if(logo && new URL(logo).protocol !== "https:"){
       throw new Error("Use a secure HTTPS logo URL.");
     }
+    const currency = SUPPORTED_CURRENCIES.find((item)=>item.code === value("currency"));
+    const country = value("countryCode");
+    if(!currency || currency.countryCode !== country){
+      throw new Error("Country and currency must match.");
+    }
+    const previousCurrencyCode = loadedSettings.currencyCode || "BDT";
+    const currencyChanged = previousCurrencyCode !== currency.code;
+    if(currencyChanged){
+      const ledgers = await Promise.all([
+        getDocs(collection(db,"expenses")),
+        getDocs(collection(db,"personalExpenses")),
+        getDocs(collection(db,"deposits")),
+        getDocs(collection(db,"fundTransactions")),
+        getDocs(collection(db,"fundReconciliations"))
+      ]);
+      if(ledgers.some((snapshot)=>!snapshot.empty)){
+        throw new Error("This mess already has financial history. Currency cannot be relabelled; start a separate mess for another currency until a safe currency-period migration is available.");
+      }
+    }
+    const currencySettings = {
+      countryCode:country,
+      currencyCode:currency.code,
+      currency:currency.symbol,
+      currencyName:currency.name,
+      language:languageSelect.value,
+      currencyVersion:(Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1)
+        + (currencyChanged ? 1 : 0),
+      ...(currencyChanged ? {currencyEffectiveAt:serverTimestamp()} : {})
+    };
     const settings = {
       messName:value("messName"),
       adminName:value("adminName"),
@@ -114,37 +143,7 @@ form.addEventListener("submit", async(event)=>{
       email:value("email"),
       address:value("address"),
       logo,
-      ...(()=>{
-        const currency = SUPPORTED_CURRENCIES.find((item)=>item.code === value("currency"));
-        const country = value("countryCode");
-        if(!currency || currency.countryCode !== country){
-          throw new Error("Country and currency must match.");
-        }
-        const previousCurrencyCode = loadedSettings.currencyCode || "BDT";
-        const currencyChanged = previousCurrencyCode !== currency.code;
-        if(currencyChanged){
-          const ledgers = await Promise.all([
-            getDocs(collection(db,"expenses")),
-            getDocs(collection(db,"personalExpenses")),
-            getDocs(collection(db,"deposits")),
-            getDocs(collection(db,"fundTransactions")),
-            getDocs(collection(db,"fundReconciliations"))
-          ]);
-          if(ledgers.some((snapshot)=>!snapshot.empty)){
-            throw new Error("This mess already has financial history. Currency cannot be relabelled; start a separate mess for another currency until a safe currency-period migration is available.");
-          }
-        }
-        return {
-          countryCode:country,
-          currencyCode:currency.code,
-          currency:currency.symbol,
-          currencyName:currency.name,
-          language:languageSelect.value,
-          currencyVersion:(Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1)
-            + (currencyChanged ? 1 : 0),
-          ...(currencyChanged ? {currencyEffectiveAt:serverTimestamp()} : {})
-        };
-      })(),
+      ...currencySettings,
       buaSalary:nonNegativeAmount("buaSalary", "Monthly cook salary"),
       bazaarAlertEnabled,
       bazaarMonthlyLimit,
