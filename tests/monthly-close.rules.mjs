@@ -536,10 +536,10 @@ test("Rules reject an atomic commit that closes a month and inserts a source rec
   await close(path, manager, 1, "separate-close");
 });
 
-function restStore({ messId, manager }) {
+function restStore({ messId, manager }, authActor = manager) {
   return monthlyCloseStore({
     projectId, messId, origin: "http://" + process.env.FIRESTORE_EMULATOR_HOST,
-    getToken: async () => createMockUserToken({ sub: manager.uid, email_verified: true }, projectId)
+    getToken: async () => createMockUserToken({ sub: authActor.uid, email_verified: true }, projectId)
   });
 }
 
@@ -553,8 +553,9 @@ function restClose({ manager }, reviewed, eventId) {
 test("the production REST workflow closes, reopens twice, and writes three immutable snapshots", async () => {
   const setup = await fixture();
   const store = restStore(setup);
-  const { path, manager } = setup;
-  const actor = { uid: manager.uid, role: manager.role, name: manager.uid };
+  const storeAdmin = restStore(setup, setup.admin);
+  const { path, manager, admin } = setup;
+  const actor = { uid: admin.uid, role: admin.role, name: admin.uid };
   for (let version = 1; version <= 3; version++) {
     const preview = await store.read();
     await store.transact(restClose(setup, preview, "rest-close-" + version));
@@ -562,7 +563,7 @@ test("the production REST workflow closes, reopens twice, and writes three immut
     assert.equal(state.version, version);
     assert.equal(state.members[0].closingDueCents, 0);
     if (version === 3) break;
-    await store.transact((sources) => reopenWrites({
+    await storeAdmin.transact((sources) => reopenWrites({
       month, reviewed: state, eventId: "rest-reopen-" + version, actor, reason: "Confirm amended charge"
     }, sources), { lifecycleOnly: true });
   }
