@@ -89,9 +89,6 @@ function makeAudit(action, recordId, before, after, reason = null){
 function auditSummary(record){
   if(!record) return null;
   return {
-    currencyCode:record.currencyCode || "BDT",
-    currencySymbol:record.currencySymbol || "৳",
-    currencyVersion:record.currencyVersion || 1,
     expenseType: record.expenseType,
     amountCents: record.amountCents,
     category: record.category,
