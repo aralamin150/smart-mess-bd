@@ -463,8 +463,22 @@ saveBillBtn.addEventListener("click", async()=>{
     if(!Number.isSafeInteger(totalCents)){
       throw new Error("The bill total exceeds the supported amount.");
     }
+    const settingsSnapshot = await getDoc(doc(db,"settings","mess_settings"));
+    const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+    const currencySnapshot = editBillId
+      ? {
+          currencyCode:editedBill.currencyCode || "BDT",
+          currencySymbol:editedBill.currencySymbol || "৳",
+          currencyVersion:editedBill.currencyVersion || 1
+        }
+      : {
+          currencyCode:settings.currencyCode || "BDT",
+          currencySymbol:settings.currency || "৳",
+          currencyVersion:settings.currencyVersion || 1
+        };
     const items = bazaarItems.map((item)=>({ ...item }));
     const bill = {
+      ...currencySnapshot,
       member:expenseBy.value,
       date,
       month:billingMonth,
@@ -710,7 +724,7 @@ escapeMarketText(expense.category)
 
 <td>
 
-${escapeMarketText(expense.amount)} ৳
+${escapeMarketText(expense.amount)} ${escapeMarketText(expense.currencySymbol || "৳")}
 
 </td>
 
@@ -1364,7 +1378,7 @@ document.getElementById("exportBazaarPdf")?.addEventListener("click",()=>{
     <td>${escapeMarketText(bill.voucherNo || bill.id)}</td>
     <td>${escapeMarketText(bill.member)}</td>
     <td>${(bill.items || []).map((item)=>escapeMarketText(item.name)).join(", ")}</td>
-    <td>${Number(bill.amount || 0).toFixed(2)} ৳</td>
+    <td>${Number(bill.amount || 0).toFixed(2)} ${escapeMarketText(bill.currencySymbol || "৳")}</td>
     <td>${bill.status === "void" ? "Voided" : "Active"}</td>
   </tr>`).join("");
   const total = lastFilteredBazaarBills.filter((bill)=>bill.status !== "void")
