@@ -1,3 +1,5 @@
+import { validateMessConfiguration } from "./mess-config-helpers.mjs";
+
 export class AuthFlowError extends Error {
   constructor(stage, cause){
     super(`${stage}: ${cause?.message || "Unknown error"}`);
@@ -124,6 +126,11 @@ export function planManagerRegistrationRecords(
   }
 
   const email = user.email.trim().toLowerCase();
+  const configuration = validateMessConfiguration({
+    countryCode:details.countryCode || "BD",
+    currencyCode:details.currencyCode || "BDT",
+    language:details.language || "en"
+  });
   if(profile){
     if(
       typeof profile.email !== "string"
@@ -197,7 +204,9 @@ export function planManagerRegistrationRecords(
       kind:"settings",
       data:{
         messName:tenantName,
-        adminName:profile?.username || managerName
+        adminName:profile?.username || managerName,
+        ...configuration,
+        currencyVersion:1
       }
     });
   }
