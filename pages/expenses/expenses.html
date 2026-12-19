@@ -561,6 +561,19 @@ Expense History
 <hr class="my-5">
 <div id="expenseManagementStatus" class="alert" role="status" hidden></div>
 
+<section id="expenseCategoryPanel" class="card shadow-sm p-4 mb-4" hidden>
+  <h2 class="h5">Expense Category Settings</h2>
+  <p class="text-muted small">Food Expense and House Rent are included by default. Categories with any history cannot be deleted; rename keeps the old name in history.</p>
+  <form id="expenseCategoryForm" class="row g-2 mb-3">
+    <div class="col-md-3"><select id="newCategoryType" class="form-select" required><option value="fixed">Mess / Fixed Expense</option><option value="personal">Personal Expense</option></select></div>
+    <div class="col-md-6"><input id="newCategoryName" class="form-control" maxlength="60" placeholder="New category name" required></div>
+    <div class="col-md-3"><button class="btn btn-success w-100" type="submit">Add Category</button></div>
+  </form>
+  <div id="expenseCategoryList" class="list-group"></div>
+  <h3 class="h6 mt-3">Category Change History</h3>
+  <div id="expenseCategoryHistory" class="small text-muted" aria-live="polite"></div>
+</section>
+
 <section id="fixedExpensePanel" class="card shadow-sm p-4 mb-5" hidden>
   <h2 data-lang="Fixed Expense Management">Fixed Expense Management</h2>
   <p data-lang="Select eligible members manually for every expense. Allocations and historical amounts cannot be changed after saving.">
