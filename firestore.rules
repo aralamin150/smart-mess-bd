@@ -1127,11 +1127,8 @@ service cloud.firestore {
 
     function fixedAllocationPartsPresent(messId, auditId) {
       return existsAfter(
-          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part0
-        )
-        && existsAfter(
-          /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part1
-        );
+        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part0
+      );
     }
 
     function expectedEqualShare(expense, globalIndex) {
@@ -1147,14 +1144,13 @@ service cloud.firestore {
     }
 
     function allocationPartMatchesExpense(expense, part) {
-      return part.partIndex == 0
-        ? allocationPartMatchesAt(expense, part, 0, 0)
-          && allocationPartMatchesAt(expense, part, 1, 1)
-          && allocationPartMatchesAt(expense, part, 2, 2)
-          && allocationPartMatchesAt(expense, part, 3, 3)
-        : allocationPartMatchesAt(expense, part, 0, 4)
-          && allocationPartMatchesAt(expense, part, 1, 5)
-          && allocationPartMatchesAt(expense, part, 2, 6);
+      return allocationPartMatchesAt(expense, part, 0, 0)
+        && allocationPartMatchesAt(expense, part, 1, 1)
+        && allocationPartMatchesAt(expense, part, 2, 2)
+        && allocationPartMatchesAt(expense, part, 3, 3)
+        && allocationPartMatchesAt(expense, part, 4, 4)
+        && allocationPartMatchesAt(expense, part, 5, 5)
+        && allocationPartMatchesAt(expense, part, 6, 6);
     }
 
     function allocationPartEntryValid(expense, part, localIndex, globalIndex) {
@@ -1171,14 +1167,7 @@ service cloud.firestore {
     }
 
     function allocationPartSizeValid(expense, part) {
-      let count = expense.allocationSnapshot.size();
-      return (
-          part.partIndex == 0
-          && part.allocations.size() == (count > 4 ? 4 : count)
-        ) || (
-          part.partIndex == 1
-          && part.allocations.size() == (count > 4 ? count - 4 : 0)
-        );
+      return part.allocations.size() == expense.allocationSnapshot.size();
     }
 
     function isManagerExpenseAllocationPart(messId, auditId, partId) {
@@ -1201,9 +1190,8 @@ service cloud.firestore {
         && part.actorUid == request.auth.uid
         && part.actorRole == profile().role
         && part.action == 'fixed_created'
-        && part.partIndex in [0, 1]
-        && ((partId == 'part0' && part.partIndex == 0)
-          || (partId == 'part1' && part.partIndex == 1))
+        && part.partIndex == 0
+        && partId == 'part0'
         && part.allocations is list
         && part.allocationMethod in ['equal', 'selected', 'custom']
         && part.amountCents is int
@@ -1218,11 +1206,13 @@ service cloud.firestore {
         && expense.allocationMethod == part.allocationMethod
         && allocationPartSizeValid(expense, part)
         && allocationPartMatchesExpense(expense, part)
-        && allocationPartEntryValid(expense, part, 0, part.partIndex == 0 ? 0 : 4)
-        && allocationPartEntryValid(expense, part, 1, part.partIndex == 0 ? 1 : 5)
-        && allocationPartEntryValid(expense, part, 2, part.partIndex == 0 ? 2 : 6)
-        && (part.partIndex == 1
-          || allocationPartEntryValid(expense, part, 3, 3))
+        && allocationPartEntryValid(expense, part, 0, 0)
+        && allocationPartEntryValid(expense, part, 1, 1)
+        && allocationPartEntryValid(expense, part, 2, 2)
+        && allocationPartEntryValid(expense, part, 3, 3)
+        && allocationPartEntryValid(expense, part, 4, 4)
+        && allocationPartEntryValid(expense, part, 5, 5)
+        && allocationPartEntryValid(expense, part, 6, 6)
         && existsAfter(auditPath)
         && audit is map
         && audit.recordType == 'expense'
