@@ -204,7 +204,7 @@ let activeMembers = 0;
 
 let dueMembers = 0;
 
-let totalRooms = 10;
+const roomNumbers = new Set();
 
 const currentMonth = currentMonthKey();
 
@@ -241,6 +241,10 @@ memberSnapshot.forEach(
 const member =
 
 memberDoc.data();
+const roomValue = member.roomNumber ?? member.roomNo ?? member.room;
+if(roomValue !== undefined && roomValue !== null && String(roomValue).trim()){
+  roomNumbers.add(String(roomValue).trim());
+}
 
 if(
 
@@ -321,13 +325,7 @@ currentMonth
 
 );
 
-setText(
-
-totalRoomsText,
-
-totalRooms
-
-);
+setText(totalRoomsText, roomNumbers.size);
 
 setText(
 
@@ -442,6 +440,8 @@ fixedExpense.toFixed(2)
 + ' ৳'
 
 );
+setText(document.getElementById('monthlyTotalExpense'), (foodExpense + fixedExpense).toFixed(2) + ' ৳');
+setText(document.getElementById('averageMealsPerMember'), activeMembers > 0 ? (totalMeals / activeMembers).toFixed(1) : '—');
 
 
 // ====================
