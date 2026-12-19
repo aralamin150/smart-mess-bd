@@ -280,8 +280,8 @@ async function loadMonth() {
       renderCommitted(state);
       summarize(state.periodSummary, state.totals, committedCentsText);
       renderClosedLedger(sources, month);
-      reopenButton.hidden = false;
-      reopenButton.disabled = busy || Boolean(progress.reopenBlock);
+      reopenButton.hidden = actor.role !== "admin";
+      reopenButton.disabled = busy || actor.role !== "admin" || Boolean(progress.reopenBlock);
       if (progress.reopenBlock) stateLabel.textContent += " · " + progress.reopenBlock;
     } else if (!progress.baselineMonth || month < progress.baselineMonth) {
       stateLabel.textContent = progress.closeBlock;
