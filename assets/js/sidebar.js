@@ -11,9 +11,13 @@
     ['📄 Bills', 'pages/reports/Bills.html'],
     ['📊 Reports', 'pages/reports/reports.html'],
     ['💳 Deposit', 'pages/deposits/deposit.html'],
+    ['🛒 Bazar Duty', 'pages/bazar-duty/bazar-duty.html'],
     ['🍽️ Menu', 'pages/menu/menu.html'],
     ['🔐 Users', 'pages/users/users.html', 'usersMenu'],
     ['⚙️ Settings', 'pages/settings/settings.html', 'settingsMenu'],
+    ['🛠️ Admin Dashboard', 'admin-dashboard.html', 'adminDashboardMenu'],
+    ['👤 Admin Users', 'admin-users.html', 'adminDashboardMenu'],
+    ['🧾 Admin Activity', 'admin-activity.html', 'adminDashboardMenu'],
     ['👨‍💻 Developer', 'developer.html']
   ];
   const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole');
