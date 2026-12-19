@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { initializeTestEnvironment, assertFails } from "@firebase/rules-unit-testing";
 import { initializeApp, deleteApp } from "firebase/app";
-import { applyActionCode, connectAuthEmulator, getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import {
   collection, connectFirestoreEmulator, deleteDoc, doc, getDocFromServer, getDocsFromServer,
   getFirestore, query, runTransaction, serverTimestamp, setDoc, terminate, updateDoc, where, writeBatch
