@@ -256,7 +256,7 @@ ${escapeMarketText(item.unit)}
 
 <td>
 
-${escapeMarketText(item.amount)} ৳
+${escapeMarketText(item.amount)} ${escapeMarketText(bill.currencySymbol || localStorage.getItem("messCurrencySymbol") || "৳")}
 
 </td>
 
@@ -828,7 +828,7 @@ if(alertBox){
       .reduce((sum, bill)=>sum + Math.max(0, Number(bill.amount) || 0), 0);
     if(monthSpend >= limit){
       alertBox.className = "alert alert-danger";
-      alertBox.textContent = `Bazaar spending alert: this month's active Bazaar expenses are ৳${monthSpend.toFixed(2)}, at or above the ৳${limit.toFixed(2)} limit.`;
+      alertBox.textContent = `Bazaar spending alert: this month's active Bazaar expenses are ${settings.currency || "৳"}${monthSpend.toFixed(2)}, at or above the ${settings.currency || "৳"}${limit.toFixed(2)} limit.`;
       alertBox.hidden = false;
     }
   }
@@ -1157,7 +1157,7 @@ html +=
 
 Total :
 
-${bill.amount} ৳
+${bill.amount} ${escapeMarketText(bill.currencySymbol || localStorage.getItem("messCurrencySymbol") || "৳")}
 
 </h3>
 
@@ -1392,7 +1392,7 @@ document.getElementById("exportBazaarPdf")?.addEventListener("click",()=>{
     <style>body{font:14px Arial;padding:24px}h1{margin-bottom:4px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #999;padding:8px;text-align:left}th{background:#eee}.total{text-align:right;font-weight:bold;margin-top:16px}@media print{button{display:none}}</style>
     </head><body><h1>Smart Mess BD — Bazaar Accounts</h1><p>Generated: ${new Date().toLocaleString()}</p>
     <table><thead><tr><th>Date</th><th>Voucher</th><th>Member</th><th>Items</th><th>Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="total">Active Bazaar Total: ${total.toFixed(2)} ৳</p><script>window.onload=()=>window.print();</script></body></html>`);
+    <p class="total">Active Bazaar Total: ${total.toFixed(2)} ${localStorage.getItem("messCurrencySymbol") || "৳"}</p><script>window.onload=()=>window.print();</script></body></html>`);
   printWindow.document.close();
 });
 
