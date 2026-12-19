@@ -1096,24 +1096,25 @@ service cloud.firestore {
         );
     }
 
-    // Keep arithmetic and shape checks on the expense write, but defer the
-    // seven member-document lookups to the paired audit write.  The audit
-    // operation can perform the complete membership check once, while the
-    // expense transaction no longer spends one Rules expression tree per
-    // client-side member read.
-    function fixedAllocationAmountsValid(expense) {
+    function fixedAllocationAmountsValid(messId, expense) {
       let allocations = expense.allocationSnapshot;
       return allocations is list
         && allocations.size() > 0
         && allocations.size() <= 7
         && expense.allocationMethod in ['equal', 'selected', 'custom']
         && allocationsAreSorted(allocations)
-        && allocationTotal(allocations) == expense.amountCents;
+        && allocationTotal(allocations) == expense.amountCents
+        && validAllocationAt(messId, allocations, 0, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 1, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 2, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 3, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 4, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 5, expense.allocationMethod)
+        && validAllocationAt(messId, allocations, 6, expense.allocationMethod);
     }
 
-    // The paired audit write must reference the post-write expense.  New
-    // creates additionally require two immutable allocation-part writes; each
-    // part validates its own tenant member references below.
+    // The immutable audit record validates every allocation against a member
+    // in this Mess. The expense and audit are committed atomically.
     function fixedExpenseAuditAllocationsValid(messId, auditId, audit) {
       let path = expensePath(messId, audit.recordId);
       let expense = getAfter(path).data;
@@ -1122,102 +1123,7 @@ service cloud.firestore {
         && expense.messId == messId
         && expense.expenseType == 'fixed'
         && expense.lastAuditId == auditId
-        && fixedAllocationAmountsValid(expense);
-    }
-
-    function fixedAllocationPartsPresent(messId, auditId) {
-      return existsAfter(
-        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId)/allocationParts/part0
-      );
-    }
-
-    function expectedEqualShare(expense, globalIndex) {
-      let count = expense.allocationSnapshot.size();
-      let remainder = expense.amountCents % count;
-      let base = (expense.amountCents - remainder) / count;
-      return base + (globalIndex < remainder ? 1 : 0);
-    }
-
-    function allocationPartMatchesAt(expense, part, localIndex, globalIndex) {
-      return part.allocations.size() <= localIndex
-        || part.allocations[localIndex] == expense.allocationSnapshot[globalIndex];
-    }
-
-    function allocationPartMatchesExpense(expense, part) {
-      return allocationPartMatchesAt(expense, part, 0, 0)
-        && allocationPartMatchesAt(expense, part, 1, 1)
-        && allocationPartMatchesAt(expense, part, 2, 2)
-        && allocationPartMatchesAt(expense, part, 3, 3)
-        && allocationPartMatchesAt(expense, part, 4, 4)
-        && allocationPartMatchesAt(expense, part, 5, 5)
-        && allocationPartMatchesAt(expense, part, 6, 6);
-    }
-
-    function allocationPartEntryValid(expense, part, localIndex, globalIndex) {
-      return part.allocations.size() <= localIndex
-        || validAllocation(
-          expense.messId,
-          part.allocations[localIndex],
-          expense.allocationMethod
-        )
-        && (
-          expense.allocationMethod != 'equal'
-          || part.allocations[localIndex].amountCents == expectedEqualShare(expense, globalIndex)
-        );
-    }
-
-    function allocationPartSizeValid(expense, part) {
-      return part.allocations.size() == expense.allocationSnapshot.size();
-    }
-
-    function isManagerExpenseAllocationPart(messId, auditId, partId) {
-      let part = request.resource.data;
-      let path = expensePath(messId, part.recordId);
-      let auditPath =
-        /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
-      let expense = getAfter(path).data;
-      let audit = getAfter(auditPath).data;
-      return canManageMess(messId)
-        && part.keys().hasOnly([
-          'recordType', 'messId', 'auditId', 'recordId', 'actorUid',
-          'actorRole', 'action', 'partIndex', 'allocations',
-          'allocationMethod', 'amountCents', 'createdAt'
-        ])
-        && part.recordType == 'expense_allocation_part'
-        && part.messId == messId
-        && part.auditId == auditId
-        && part.recordId is string
-        && part.actorUid == request.auth.uid
-        && part.actorRole == profile().role
-        && part.action == 'fixed_created'
-        && part.partIndex == 0
-        && partId == 'part0'
-        && part.allocations is list
-        && part.allocationMethod in ['equal', 'selected', 'custom']
-        && part.amountCents is int
-        && part.amountCents > 0
-        && part.createdAt == request.time
-        && existsAfter(path)
-        && expense is map
-        && expense.expenseType == 'fixed'
-        && expense.messId == messId
-        && expense.lastAuditId == auditId
-        && expense.amountCents == part.amountCents
-        && expense.allocationMethod == part.allocationMethod
-        && allocationPartSizeValid(expense, part)
-        && allocationPartMatchesExpense(expense, part)
-        && allocationPartEntryValid(expense, part, 0, 0)
-        && allocationPartEntryValid(expense, part, 1, 1)
-        && allocationPartEntryValid(expense, part, 2, 2)
-        && allocationPartEntryValid(expense, part, 3, 3)
-        && allocationPartEntryValid(expense, part, 4, 4)
-        && allocationPartEntryValid(expense, part, 5, 5)
-        && allocationPartEntryValid(expense, part, 6, 6)
-        && existsAfter(auditPath)
-        && audit is map
-        && audit.recordType == 'expense'
-        && audit.recordId == part.recordId
-        && audit.action == 'fixed_created';
+        && fixedAllocationAmountsValid(messId, expense);
     }
 
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
@@ -1301,8 +1207,6 @@ service cloud.firestore {
       return canManageMess(messId)
         && audit is map
         && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
-        && (audit.action != 'fixed_created'
-          || fixedAllocationPartsPresent(messId, expense.lastAuditId))
         && (
           (
             audit.action == 'fixed_created'
@@ -2248,10 +2152,6 @@ service cloud.firestore {
             : isManagerMembershipAudit(messId) || isMemberAcceptanceAudit(messId);
         allow update, delete: if false;
 
-        match /allocationParts/{partId} {
-          allow create: if isManagerExpenseAllocationPart(messId, auditId, partId);
-          allow read, update, delete: if false;
-        }
       }
 
       // Recovery plans, idempotency markers and rate-limit counters are
