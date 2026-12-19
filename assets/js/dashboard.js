@@ -1074,7 +1074,7 @@ try{
     localStorage.setItem(key, value);
   });
 
-  for(const id of ['usersMenu', 'settingsMenu']){
+  for(const id of ['usersMenu', 'settingsMenu', 'adminDashboardMenu']){
     document.getElementById(id)?.classList.toggle('d-none', profile.role !== 'admin');
   }
   document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', profile.role === 'member');
