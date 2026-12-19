@@ -1051,9 +1051,19 @@ service cloud.firestore {
         + allocationAmountAt(allocations, 6);
     }
 
-    function validAllocationAt(messId, allocations, index, method) {
+    function expectedEqualShare(expense, index) {
+      let count = expense.allocationSnapshot.size();
+      let remainder = expense.amountCents % count;
+      let base = (expense.amountCents - remainder) / count;
+      return base + (index < remainder ? 1 : 0);
+    }
+
+    function validAllocationAt(messId, expense, index) {
+      let allocations = expense.allocationSnapshot;
       return allocations.size() <= index
-        || validAllocation(messId, allocations[index], method);
+        || validAllocation(messId, allocations[index], expense.allocationMethod)
+          && (expense.allocationMethod != 'equal'
+            || allocations[index].amountCents == expectedEqualShare(expense, index));
     }
 
     function validAllocation(messId, allocation, method) {
@@ -1104,13 +1114,13 @@ service cloud.firestore {
         && expense.allocationMethod in ['equal', 'selected', 'custom']
         && allocationsAreSorted(allocations)
         && allocationTotal(allocations) == expense.amountCents
-        && validAllocationAt(messId, allocations, 0, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 1, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 2, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 3, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 4, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 5, expense.allocationMethod)
-        && validAllocationAt(messId, allocations, 6, expense.allocationMethod);
+        && validAllocationAt(messId, expense, 0)
+        && validAllocationAt(messId, expense, 1)
+        && validAllocationAt(messId, expense, 2)
+        && validAllocationAt(messId, expense, 3)
+        && validAllocationAt(messId, expense, 4)
+        && validAllocationAt(messId, expense, 5)
+        && validAllocationAt(messId, expense, 6);
     }
 
     // The immutable audit record validates every allocation against a member
