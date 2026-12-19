@@ -113,14 +113,16 @@ export async function runManagerRegistrationFlow({
 
 export function planManagerRegistrationRecords(
   user,
-  {managerName, messName},
-  {
+  details = {},
+  options = {}
+){
+  const {managerName, messName} = details;
+  const {
     profile = null,
     mess = null,
     settings = null,
     legacyProfileFound = false
-  } = {}
-){
+  } = options;
   if(!user?.uid || !user.email){
     throw new Error("A signed-in email account is required.");
   }
