@@ -24,8 +24,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - run: npm ci
-      - run: npm ci --prefix functions
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix functions --no-audit --no-fund
       - run: npm run build:backend
       - run: npm test
       - run: npm run test:backend
