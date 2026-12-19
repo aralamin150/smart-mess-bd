@@ -63,7 +63,7 @@ test("Mess settings are tenant-readable and active-manager writable with a stric
     updatedBy: "manager", updatedAt: serverTimestamp()
   }));
   await assertFails(updateDoc(managerRef, {
-    countryCode: "AE", currencyCode: "USD", currency: "$",
+    countryCode: "AE", currencyCode: "XYZ", currency: "$",
     currencyName: "US Dollar", language: "en", currencyVersion: 3,
     currencyEffectiveAt: serverTimestamp(),
     updatedBy: "manager", updatedAt: serverTimestamp()
