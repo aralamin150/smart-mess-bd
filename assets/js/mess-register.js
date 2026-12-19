@@ -78,6 +78,7 @@ registerForm.addEventListener("submit", async(event)=>{
     submitButton.disabled = false;
     return;
   }
+  localStorage.setItem("language", document.getElementById("messLanguage").value);
   showToast(managerRegistrationMessage(result), result.verificationError ? "error" : "success");
   setTimeout(()=>{
     window.location.href = "login.html";
