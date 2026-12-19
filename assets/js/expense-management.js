@@ -360,7 +360,7 @@ function renderPersonalHistory(){
     addCell(row, expense.memberName);
     addCell(row, expense.title);
     addCell(row, expense.category);
-    addCell(row, money(expense.amountCents));
+    addCell(row, money(expense.amountCents,expense.currencySymbol || "৳"));
     const reimbursement = {
       pending:"Reimbursement pending",
       settled:"Reimbursed"
@@ -584,9 +584,6 @@ async function saveFixedExpense(event){
           currencyCode:currentCurrencySettings.currencyCode,
           currencySymbol:currentCurrencySettings.currency,
           currencyVersion:currentCurrencySettings.currencyVersion,
-          currencyCode:currentCurrencySettings.currencyCode,
-          currencySymbol:currentCurrencySettings.currency,
-          currencyVersion:currentCurrencySettings.currencyVersion,
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -681,6 +678,9 @@ async function savePersonalExpense(event){
           const finalRecord = assertPersonalExpenseInput(input, currentMembers, PERSONAL_CATEGORIES);
         const recordToSave = {
           ...finalRecord,
+          currencyCode:currentCurrencySettings.currencyCode,
+          currencySymbol:currentCurrencySettings.currency,
+          currencyVersion:currentCurrencySettings.currencyVersion,
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
