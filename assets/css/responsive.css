@@ -238,3 +238,30 @@ flex-wrap:wrap;
 display:none !important;
 }
 }
+
+
+/* Mobile quick navigation */
+.mobile-bottom-nav{display:none}
+@media screen and (max-width:767.98px){
+  body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  .mobile-bottom-nav{
+    position:fixed;inset:auto 0 0;z-index:999;
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+    gap:2px;padding:7px 6px calc(7px + env(safe-area-inset-bottom));
+    background:#fff;border-top:1px solid #dbe3ec;
+    box-shadow:0 -5px 18px rgba(15,23,42,.10);
+  }
+  .mobile-bottom-link{
+    min-width:0;min-height:52px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:3px;
+    border:0;border-radius:10px;background:transparent;
+    color:#475569;text-decoration:none;font:600 11px/1.1 'Segoe UI',sans-serif;
+    cursor:pointer;
+  }
+  .mobile-bottom-icon{font-size:20px;line-height:1.1}
+  .mobile-bottom-link.active{color:#008f4c;background:#eaf8f0}
+  .dark-mode .mobile-bottom-nav{background:#111827;border-color:#334155}
+  .dark-mode .mobile-bottom-link{color:#cbd5e1}
+  .dark-mode .mobile-bottom-link.active{color:#6ee7b7;background:#12352b}
+}
+@media(min-width:768px){.mobile-bottom-nav{display:none!important}}
