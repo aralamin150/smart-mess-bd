@@ -2107,24 +2107,9 @@ service cloud.firestore {
 
       allow create: if isNewManagerSignup(uid)
         || (request.resource.data.get('accountType', '') == 'mess_member' && isInvitedMemberProfileCreate(uid))
-        || matchesLegacyAccount(uid)
-        || (
-          isAdmin()
-          && request.resource.data.email is string
-          && request.resource.data.role in ['admin', 'manager']
-            && request.resource.data.accountType == 'user'
-            && request.resource.data.messId == profile().messId
-            && !exists(legacyAccountLinkPath(request.resource.data.email))
-        );
+        || matchesLegacyAccount(uid);
 
       allow update: if (
-        isAdminOf(resource.data.messId)
-        && !isArchivedUsernameProfile(uid, resource.data)
-        && request.resource.data.messId == resource.data.messId
-        && request.resource.data.email == resource.data.email
-        && request.resource.data.get('accountType', '') == resource.data.get('accountType', '')
-        && request.resource.data.get('legacyUsername', '') == resource.data.get('legacyUsername', '')
-      ) || (
         canManageMess(resource.data.messId)
         && resource.data.accountType == 'mess_member'
         && resource.data.role == 'viewer'
@@ -2136,7 +2121,9 @@ service cloud.firestore {
         && request.resource.data.status in ['active', 'disabled']
       );
 
-      allow delete: if isAdminOf(resource.data.messId) && !isArchivedUsernameProfile(uid, resource.data);
+      // Role/status changes and profile removal go through Cloud Functions.
+      // This prevents a browser write from bypassing last-Admin protection.
+      allow delete: if false;
     }
 
     match /messes/{messId} {
@@ -2275,6 +2262,22 @@ service cloud.firestore {
           allow create: if isManagerExpenseAllocationPart(messId, auditId, partId);
           allow read, update, delete: if false;
         }
+      }
+
+      // Recovery plans, idempotency markers and rate-limit counters are
+      // written only by Cloud Functions Admin SDK. They are never writable
+      // from an untrusted browser, even for a Mess manager.
+      match /recoveryPlans/{planId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /operationIdempotency/{operationId} {
+        allow read, write: if false;
+      }
+
+      match /securityRateLimits/{bucketId} {
+        allow read, write: if false;
       }
 
       match /fundTransactions/{transactionId} {

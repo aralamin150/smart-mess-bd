@@ -5,6 +5,7 @@
 .firebase/
 .DS_Store
 *.log
+functions/lib/
 service-account*.json
 *-service-account*.json
 help/~$*
