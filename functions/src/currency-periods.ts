@@ -46,8 +46,8 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
   if (!p || !m || typeof m.ownerUid !== "string" || p.messId !== messId ||
       !["active","Active"].includes(String(p.status ?? "active")) ||
       !subscriptionValid || (expiry !== null && expiry < Date.now()) ||
-      !["manager","admin"].includes(String(p.role))) {
-    throw new HttpsError("permission-denied","An active mess manager or admin is required.");
+      p.role !== "admin") {
+    throw new HttpsError("permission-denied","Only an active Mess Admin may manage currency periods.");
   }
   return {uid,messId,role:String(p.role),name:String(p.username ?? p.name ?? "Manager")};
 }
