@@ -713,14 +713,17 @@ service cloud.firestore {
     function fundAuditMatches(messId, auditId, recordId, action) {
       let auditPath =
         /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(auditId);
-      let audit = getAfter(auditPath).data;
+      let auditAfter = getAfter(auditPath);
+      let audit = auditAfter.data;
       return auditId is string
+        && existsAfter(auditPath)
         && audit is map
         && audit.recordType == 'fund'
         && audit.messId == messId
         && audit.actorUid == request.auth.uid
         && audit.recordId == recordId
-        && audit.action == action;
+        && audit.action == action
+        && audit.createdAt == request.time;
     }
 
     function fundLinkedAuditMatches(messId, auditId, transactionId, type, relatedId) {
