@@ -48,7 +48,7 @@ function applyCurrency(symbol,code,version){
       subtree:true,childList:true,characterData:true,attributes:true,
       attributeFilter:["placeholder","title","aria-label","alt"]
     });
-  }
+
 }
 
 window.addEventListener("mess-currency-changed",(event)=>{
