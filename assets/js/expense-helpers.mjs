@@ -347,7 +347,7 @@ export function assertPersonalExpenseInput(input, tenantMembers, allowedCategori
   };
 }
 
-export function assertExpenseCanBeEdited(before, changes){
+export function assertExpenseCanBeEdited(before, changes, allowedCategories = FIXED_EXPENSE_CATEGORIES){
   if(!before || before.expenseType !== "fixed" || before.status !== "active"){
     throw new Error("Only active fixed expenses can be edited");
   }
@@ -364,7 +364,7 @@ export function assertExpenseCanBeEdited(before, changes){
     throw new Error("Amount, payment and allocation history cannot be edited");
   }
   const next = { ...before, ...changes };
-  if(!next.title?.trim() || !FIXED_EXPENSE_CATEGORIES.includes(next.category)){
+  if(!next.title?.trim() || !Array.isArray(allowedCategories) || !allowedCategories.includes(next.category)){
     throw new Error("Enter valid fixed expense details");
   }
   normalizeExpenseDate(next.date, next.billingMonth);
