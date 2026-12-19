@@ -323,13 +323,13 @@ function renderFixedHistory(){
     addCell(row, expense.billingMonth);
     addCell(row, expense.title);
     addCell(row, expense.category);
-    addCell(row, money(expense.amountCents,expense.currencySymbol || "৳"));
+    addCell(row, money(expense.amountCents));
     addCell(row, expense.paymentSource === "mess_fund"
       ? (expense.fundPaymentStatus === "paid" ? "Paid from Mess Fund" : "Awaiting Fund payment")
       : `Personal money (${expense.payingMemberName || "—"})`);
     const allocationCell = addCell(row, "");
     allocationCell.textContent = (expense.allocationSnapshot || [])
-      .map((item)=>`${item.memberName}: ${money(item.amountCents,expense.currencySymbol || "৳")}`)
+      .map((item)=>`${item.memberName}: ${money(item.amountCents)}`)
       .join("; ") || "Legacy / unallocated";
     addCell(row, expense.status === "void" ? `Voided: ${expense.voidReason || "—"}` : "Active");
     const actions = document.createElement("td");
@@ -581,9 +581,6 @@ async function saveFixedExpense(event){
         const finalRecord = validated;
         const recordToSave = {
           ...finalRecord,
-          currencyCode:currentCurrencySettings.currencyCode,
-          currencySymbol:currentCurrencySettings.currency,
-          currencyVersion:currentCurrencySettings.currencyVersion,
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
