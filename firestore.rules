@@ -1199,6 +1199,7 @@ service cloud.firestore {
       let isVoid = request.resource.data.status == 'void';
       let action = isVoid ? 'fixed_voided' : 'fixed_updated';
       return canManageMess(messId)
+        && (isAdminOf(messId) || resource.data.createdBy == request.auth.uid)
         && resource.data.expenseType == 'fixed'
         && request.resource.data.expenseType == 'fixed'
         && request.resource.data.messId == resource.data.messId
@@ -2239,9 +2240,9 @@ service cloud.firestore {
             ? (isLegacyExpenseRecord(resource.data)
               ? updateMarketExpenseFundPayment(messId, expenseId)
               : updateFixedExpenseFundPayment(messId, expenseId))
-            : (isAdminOf(messId) && (isLegacyExpenseRecord(resource.data)
-              ? updateLegacyExpense(messId, expenseId)
-              : updateFixedExpenseIsAudited(messId, expenseId))));
+            : (isLegacyExpenseRecord(resource.data)
+              ? (isAdminOf(messId) && updateLegacyExpense(messId, expenseId))
+              : updateFixedExpenseIsAudited(messId, expenseId)));
         allow delete: if false;
       }
 
