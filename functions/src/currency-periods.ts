@@ -14,6 +14,12 @@ function id(value: unknown, field: string): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(value)) throw new HttpsError("invalid-argument",field+" is invalid.");
   return value;
 }
+function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 function reason(value: unknown): string {
   if (typeof value !== "string" || value.trim().length < 8 || value.length > 500) throw new HttpsError("invalid-argument","A reason of at least 8 characters is required.");
   return value.trim();
@@ -32,9 +38,7 @@ function currencyData(data: Record<string, unknown>) {
   const currencyCode = data.currencyCode;
   if (typeof currencyCode !== "string" || !CURRENCIES.has(currencyCode)) throw new HttpsError("invalid-argument","Unsupported currency code.");
   const startDate = data.startDate;
-  if (typeof startDate !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(startDate) ||
-      new Date(startDate+"T00:00:00Z").toISOString().slice(0,10) !== startDate ||
-      startDate > new Date().toISOString().slice(0,10)) throw new HttpsError("invalid-argument","A valid start date not later than today is required.");
+  if (!isValidIsoDate(startDate) || startDate > new Date().toISOString().slice(0,10)) throw new HttpsError("invalid-argument","A valid start date not later than today is required.");
   const currencySymbol = typeof data.currencySymbol === "string" ? data.currencySymbol.trim() : "";
   if (!currencySymbol || currencySymbol.length > 8) throw new HttpsError("invalid-argument","A valid currency symbol is required.");
   return {currencyCode,currencySymbol,startDate};
@@ -75,9 +79,7 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
     if(period.status!=="open") throw new HttpsError("failed-precondition","Only an open currency period can be closed.");
     if(settingsSnap.data()?.activeCurrencyPeriodId!==periodId) throw new HttpsError("failed-precondition","This is not the active currency period.");
     const endDate=typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10);
-    if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate) ||
-      new Date(endDate+"T00:00:00Z").toISOString().slice(0,10)!==endDate ||
-      endDate < String(period.startDate)) throw new HttpsError("invalid-argument","A valid end date on or after the period start is required.");
+    if(!isValidIsoDate(endDate) || endDate < String(period.startDate)) throw new HttpsError("invalid-argument","A valid end date on or after the period start is required.");
     tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,closedByName:actor.name,closeReason});
     tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,reason:closeReason,before:{status:"open"},after:{status:"closed"},createdAt:FieldValue.serverTimestamp()});
