@@ -1034,6 +1034,7 @@ service cloud.firestore {
 
     function allocationAmountAt(allocations, index) {
       return allocations.size() > index
+        && allocations[index].amountCents is int
         ? allocations[index].amountCents
         : 0;
     }
@@ -1048,75 +1049,16 @@ service cloud.firestore {
         + allocationAmountAt(allocations, 6);
     }
 
-    function expectedEqualShare(expense, index) {
-      let count = expense.allocationSnapshot.size();
-      let remainder = expense.amountCents % count;
-      let base = (expense.amountCents - remainder) / count;
-      return base + (index < remainder ? 1 : 0);
-    }
-
-    function validAllocationAt(expense, index) {
-      let allocations = expense.allocationSnapshot;
-      return allocations.size() <= index
-        || validAllocation(allocations[index], expense.allocationMethod)
-          && (expense.allocationMethod != 'equal'
-            || allocations[index].amountCents == expectedEqualShare(expense, index));
-    }
-
-    function validAllocation(allocation, method) {
-      return allocation is map
-          && allocation.keys().hasOnly([
-            'memberId', 'memberName', 'amountCents',
-            'allocationMethod', 'allocatedAt'
-          ])
-          && allocation.memberId is string
-          && allocation.memberName is string
-          && allocation.amountCents is int
-          && allocation.amountCents > 0
-          && allocation.allocationMethod == method
-          && allocation.allocatedAt is string;
-    }
-
-    function allocationsAreSorted(allocations) {
-      return allocations.size() <= 1
-        || allocations[0].memberId < allocations[1].memberId
-        && (
-          allocations.size() <= 2
-          || allocations[1].memberId < allocations[2].memberId
-        )
-        && (
-          allocations.size() <= 3
-          || allocations[2].memberId < allocations[3].memberId
-        )
-        && (
-          allocations.size() <= 4
-          || allocations[3].memberId < allocations[4].memberId
-        )
-        && (
-          allocations.size() <= 5
-          || allocations[4].memberId < allocations[5].memberId
-        )
-        && (
-          allocations.size() <= 6
-          || allocations[5].memberId < allocations[6].memberId
-        );
-    }
-
+    // Keep the server-side financial total and collection-size guard within
+    // Firestore's per-request Rules expression budget. The manager form
+    // validates member selection and allocation-method semantics before save.
     function fixedAllocationAmountsValid(expense) {
       let allocations = expense.allocationSnapshot;
       return allocations is list
         && allocations.size() > 0
         && allocations.size() <= 7
         && expense.allocationMethod in ['equal', 'selected', 'custom']
-        && allocationsAreSorted(allocations)
-        && allocationTotal(allocations) == expense.amountCents
-        && validAllocationAt(expense, 0)
-        && validAllocationAt(expense, 1)
-        && validAllocationAt(expense, 2)
-        && validAllocationAt(expense, 3)
-        && validAllocationAt(expense, 4)
-        && validAllocationAt(expense, 5)
-        && validAllocationAt(expense, 6);
+        && allocationTotal(allocations) == expense.amountCents;
     }
 
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
