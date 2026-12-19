@@ -115,26 +115,15 @@ form.addEventListener("submit", async(event)=>{
     const previousCurrencyCode = loadedSettings.currencyCode || "BDT";
     const currencyChanged = previousCurrencyCode !== currency.code;
     if(currencyChanged){
-      const ledgers = await Promise.all([
-        getDocs(collection(db,"expenses")),
-        getDocs(collection(db,"personalExpenses")),
-        getDocs(collection(db,"deposits")),
-        getDocs(collection(db,"fundTransactions")),
-        getDocs(collection(db,"fundReconciliations"))
-      ]);
-      if(ledgers.some((snapshot)=>!snapshot.empty)){
-        throw new Error("This mess already has financial history. Currency cannot be relabelled; start a separate mess for another currency until a safe currency-period migration is available.");
-      }
+      throw new Error("Currency cannot be changed from general settings. Open or change it through Currency Period Management so historical records keep their original currency.");
     }
     const currencySettings = {
       countryCode:country,
-      currencyCode:currency.code,
-      currency:currency.symbol,
-      currencyName:currency.name,
+      currencyCode:loadedSettings.currencyCode || currency.code,
+      currency:loadedSettings.currency || currency.symbol,
+      currencyName:loadedSettings.currencyName || currency.name,
       language:languageSelect.value,
-      currencyVersion:(Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1)
-        + (currencyChanged ? 1 : 0),
-      ...(currencyChanged ? {currencyEffectiveAt:serverTimestamp()} : {})
+      currencyVersion:Number.isSafeInteger(loadedSettings.currencyVersion) ? loadedSettings.currencyVersion : 1
     };
     const settings = {
       messName:value("messName"),
