@@ -92,21 +92,7 @@ function makeExpense({ members, count, method, messId, uid, id, auditId, role = 
     reason: null,
     createdAt: serverTimestamp()
   };
-  const part0 = {
-    recordType: "expense_allocation_part",
-    messId,
-    auditId,
-    recordId: id,
-    actorUid: uid,
-    actorRole: role,
-    action: "fixed_created",
-    partIndex: 0,
-    allocations: input.allocationSnapshot.map((allocation) => ({ ...allocation })),
-    allocationMethod: input.allocationMethod,
-    amountCents,
-    createdAt: serverTimestamp()
-  };
-  return { expense, audit, part0 };
+  return { expense, audit };
 }
 
 async function seedFixture(messId, members) {
@@ -135,7 +121,6 @@ async function pairedCreate(db, messId, id, auditId, payload) {
   const batch = writeBatch(db);
   batch.set(doc(db, `messes/${messId}/expenses/${id}`), payload.expense);
   batch.set(doc(db, `messes/${messId}/membershipAudit/${auditId}`), payload.audit);
-  batch.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part0`), payload.part0);
   return batch.commit();
 }
 
@@ -143,7 +128,6 @@ async function pairedCreateTransaction(db, messId, id, auditId, payload) {
   return runTransaction(db, async (transaction) => {
     transaction.set(doc(db, `messes/${messId}/expenses/${id}`), payload.expense);
     transaction.set(doc(db, `messes/${messId}/membershipAudit/${auditId}`), payload.audit);
-    transaction.set(doc(db, `messes/${messId}/membershipAudit/${auditId}/allocationParts/part0`), payload.part0);
   }, { maxAttempts: 1 });
 }
 
@@ -229,8 +213,6 @@ test("Fixed Expense Rules matrix supports 1-7 members and denies invalid writes"
         const second = unequal.expense.allocationSnapshot[1].amountCents;
         unequal.expense.allocationSnapshot[0].amountCents = first - 1;
         unequal.expense.allocationSnapshot[1].amountCents = second + 1;
-        unequal.part0.allocations[0].amountCents -= 1;
-        unequal.part0.allocations[1].amountCents += 1;
         await assertFails(pairedCreate(
           manager, messId, unequalId, `${unequalId}-audit`, unequal
         ));
