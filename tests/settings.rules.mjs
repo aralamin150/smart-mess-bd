@@ -56,6 +56,18 @@ test("Mess settings are tenant-readable and active-manager writable with a stric
   await assertSucceeds(updateDoc(managerRef, {
     bazaarMonthlyLimit: 25000, updatedBy: "manager", updatedAt: serverTimestamp()
   }));
+  await assertSucceeds(updateDoc(managerRef, {
+    countryCode: "AE", currencyCode: "AED", currency: "د.إ",
+    currencyName: "UAE Dirham", language: "ar", currencyVersion: 2,
+    currencyEffectiveAt: serverTimestamp(),
+    updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(managerRef, {
+    countryCode: "AE", currencyCode: "USD", currency: "$",
+    currencyName: "US Dollar", language: "en", currencyVersion: 3,
+    currencyEffectiveAt: serverTimestamp(),
+    updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
   await assertFails(getDoc(doc(s.outsider, path)));
   await assertFails(updateDoc(doc(s.viewer, path), {
     bazaarMonthlyLimit: 30000, updatedBy: "viewer", updatedAt: serverTimestamp()
