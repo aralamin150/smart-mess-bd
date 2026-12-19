@@ -280,8 +280,10 @@ async function saveBulkDeposits(){
       if(!input) throw new Error("An active member is missing from the bulk form.");
       const amountCents = parseFundAmountToCents(input.value);
       const validatedMember = validateFundDepositMember({...member,messId},messId);
+      const memberKey = member.id.toLowerCase().replace(/[^a-z0-9]/g,"").slice(-10)
+        || String(index+1).padStart(3,"0");
       const reference = normalizeFundReference(
-        `${batchReference}-${String(index+1).padStart(3,"0")}`
+        `${batchReference}-${memberKey}`
       ).toLowerCase();
       const transactionId = makeFundTransactionId("member_deposit",reference);
       const auditId = crypto.randomUUID();
