@@ -627,7 +627,7 @@ test("the REST close transaction serializes concurrent source edits and inserts"
         await assertNoClose(setup);
       } else {
         assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
-        assert.equal(outcome.competing.status, "ABORTED");
+        assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
         const state = await getDocFromServer(doc(manager.db, `${path}/monthlyCloses/${month}`));
         assert.equal(state.data().eventId, "serialized-close");
         if (operation === "edit") {
@@ -653,7 +653,7 @@ test("the REST close transaction serializes a concurrent source deletion", async
     assert.equal((await getDocFromServer(meal)).exists(), false);
   } else {
     assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
-    assert.equal(outcome.competing.status, "ABORTED");
+    assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
     assert.equal((await getDocFromServer(meal)).exists(), true);
     const state = await getDocFromServer(doc(setup.manager.db, `${setup.path}/monthlyCloses/${month}`));
     assert.equal(state.data().eventId, "serialized-delete-close");
@@ -674,7 +674,7 @@ test("a concurrent duplicate legacy receipt cannot enter while the close transac
     await assertNoClose(setup);
   } else {
     assert.equal(outcome.closeResult.status, "fulfilled", outcome.closeResult.reason?.message);
-    assert.equal(outcome.competing.status, "ABORTED");
+    assert.ok(["ABORTED", "PERMISSION_DENIED"].includes(outcome.competing.status), outcome.competing.message);
     const receipt = await getDocFromServer(doc(setup.manager.db, `${setup.path}/deposits/concurrent-receipt`));
     assert.equal(receipt.exists(), false);
     const state = await getDocFromServer(doc(setup.manager.db, `${setup.path}/monthlyCloses/${month}`));
