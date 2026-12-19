@@ -23,6 +23,15 @@ countrySelect.addEventListener("change", ()=>{
   const currency = getCurrencyByCountry(countrySelect.value);
   if(currency) currencySelect.value = currency.code;
 });
+currencySelect.addEventListener("change", ()=>{
+  const selected = Array.from(currencySelect.options).find((option)=>option.value === currencySelect.value);
+  const countryForCurrency = {
+    BDT:"BD",INR:"IN",USD:"US",GBP:"GB",AED:"AE",SAR:"SA",QAR:"QA",
+    KWD:"KW",OMR:"OM",BHD:"BH",MYR:"MY",SGD:"SG",CAD:"CA",AUD:"AU",
+    EUR:"EU",JPY:"JP",KRW:"KR",TRY:"TR",PKR:"PK",NPR:"NP",LKR:"LK",ZAR:"ZA"
+  }[selected?.value];
+  if(countryForCurrency) countrySelect.value = countryForCurrency;
+});
 
 registerForm.addEventListener("submit", async(event)=>{
   event.preventDefault();
