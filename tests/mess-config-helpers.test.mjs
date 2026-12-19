@@ -14,13 +14,13 @@ test("country selection resolves the correct currency", ()=>{
 
 test("mess configuration requires a matching country, currency and language", ()=>{
   assert.deepEqual(validateMessConfiguration({
-    countryCode:"AE", currencyCode:"AED", language:"ar"
+    countryCode:"AE", currencyCode:"AED", language:"bn"
   }), {
     countryCode:"AE", currencyCode:"AED", currency:"د.إ",
-    currencyName:"UAE Dirham", language:"ar"
+    currencyName:"UAE Dirham", language:"bn"
   });
   assert.throws(()=>validateMessConfiguration({
-    countryCode:"AE", currencyCode:"SAR", language:"ar"
+    countryCode:"AE", currencyCode:"SAR", language:"bn"
   }), /do not match/);
   assert.throws(()=>validateMessConfiguration({
     countryCode:"AE", currencyCode:"AED", language:"xx"
@@ -29,6 +29,6 @@ test("mess configuration requires a matching country, currency and language", ()
 
 test("legacy settings remain BDT and invalid settings fail safely to defaults", ()=>{
   assert.equal(normalizeCurrencySettings({}).currencyCode, "BDT");
-  assert.equal(normalizeCurrencySettings({currencyCode:"USD",language:"ar"}).currency, "$");
+  assert.equal(normalizeCurrencySettings({currencyCode:"USD",language:"bn"}).currency, "$");
   assert.equal(normalizeCurrencySettings({currencyCode:"UNKNOWN"}).currencyCode, "BDT");
 });
