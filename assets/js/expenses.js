@@ -121,6 +121,7 @@ document.getElementById(
 
 let bazaarItems = [];
 
+let lastFilteredBazaarBills = [];
 let editBillId = null;
 let editedBill = null;
 let savingBill = false;
@@ -596,6 +597,13 @@ searchExpense.value
 const filter =
 
 filterExpenseDate.value;
+
+lastFilteredBazaarBills = bills.filter((expense)=>{
+  const matchesSearch = !search || [expense.member,expense.title,expense.category]
+    .some((value)=>String(value || "").toLowerCase().includes(search));
+  const matchesDate = !filter || expense.date === filter;
+  return matchesSearch && matchesDate && expense.category === "Bazaar";
+});
 
 bills.forEach(
 
@@ -1328,6 +1336,42 @@ deleteBill;
 
 window.printBill =
 printBill;
+
+document.getElementById("bazaarQuickItems")?.addEventListener("click",(event)=>{
+  const button = event.target.closest("[data-quick-item]");
+  if(!button) return;
+  const item = button.dataset.quickItem;
+  if(!Array.from(itemName.options).some((option)=>option.value === item)){
+    itemName.add(new Option(item,item));
+  }
+  itemName.value = item;
+  customItem.value = "";
+});
+
+document.getElementById("exportBazaarPdf")?.addEventListener("click",()=>{
+  if(!lastFilteredBazaarBills.length){
+    alert("No Bazaar records match the selected filters.");
+    return;
+  }
+  const rows = lastFilteredBazaarBills.map((bill)=>`<tr>
+    <td>${escapeMarketText(bill.date)}</td>
+    <td>${escapeMarketText(bill.voucherNo || bill.id)}</td>
+    <td>${escapeMarketText(bill.member)}</td>
+    <td>${(bill.items || []).map((item)=>escapeMarketText(item.name)).join(", ")}</td>
+    <td>${Number(bill.amount || 0).toFixed(2)} ৳</td>
+    <td>${bill.status === "void" ? "Voided" : "Active"}</td>
+  </tr>`).join("");
+  const total = lastFilteredBazaarBills.filter((bill)=>bill.status !== "void")
+    .reduce((sum,bill)=>sum + (Number(bill.amount) || 0),0);
+  const printWindow = window.open("","_blank","width=1000,height=750");
+  if(!printWindow){ alert("Allow pop-ups to export the PDF."); return; }
+  printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Bazaar Accounts</title>
+    <style>body{font:14px Arial;padding:24px}h1{margin-bottom:4px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #999;padding:8px;text-align:left}th{background:#eee}.total{text-align:right;font-weight:bold;margin-top:16px}@media print{button{display:none}}</style>
+    </head><body><h1>Smart Mess BD — Bazaar Accounts</h1><p>Generated: ${new Date().toLocaleString()}</p>
+    <table><thead><tr><th>Date</th><th>Voucher</th><th>Member</th><th>Items</th><th>Amount</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="total">Active Bazaar Total: ${total.toFixed(2)} ৳</p><script>window.onload=()=>window.print();</script></body></html>`);
+  printWindow.document.close();
+});
 
 window.removeItem =
 removeItem;
