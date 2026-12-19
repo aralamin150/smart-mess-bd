@@ -268,13 +268,13 @@ async function saveBulkDeposits(){
     const method = document.getElementById("bulkPaymentMethod").value;
     const rows = Array.from(document.querySelectorAll(".bulk-deposit-amount"));
     if(rows.length !== activeMembers.length) throw new Error("Member list changed. Refresh and try again.");
-    const plans = activeMembers.map((member)=>{
+    const plans = activeMembers.map((member,index)=>{
       const input = rows.find((item)=>item.dataset.memberId === member.id);
       if(!input) throw new Error("An active member is missing from the bulk form.");
       const amountCents = parseFundAmountToCents(input.value);
       const validatedMember = validateFundDepositMember({...member,messId},messId);
       const reference = normalizeFundReference(
-        `BULK-${date.replaceAll("-","")}-${member.id.slice(0,8)}-${crypto.randomUUID().slice(0,8)}`
+        `BULK-${date.replaceAll("-","")}-${String(index+1).padStart(3,"0")}-${crypto.randomUUID().slice(0,8)}`
       ).toLowerCase();
       const transactionId = makeFundTransactionId("member_deposit",reference);
       const auditId = crypto.randomUUID();
