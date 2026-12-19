@@ -2468,6 +2468,18 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Currency period lifecycle is managed exclusively by trusted Cloud Functions.
+      // Browser clients may inspect history but cannot forge, reopen or rewrite periods.
+      match /currencyPeriods/{periodId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /currencyPeriodAudit/{eventId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
       match /monthlyCloseControl/{controlId} {
         allow get: if controlId == 'sequence' && canManageMess(messId);
         allow list, create, update, delete: if false;
