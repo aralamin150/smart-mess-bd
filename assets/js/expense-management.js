@@ -382,11 +382,19 @@ function appendPersonalMemberOptions(){
   ));
 }
 
+function selectHistoricalCategory(selectId,category){
+  const select = document.getElementById(selectId);
+  if(!Array.from(select.options).some((option)=>option.value === category)){
+    select.add(new Option(`${category} (historical)`,category));
+  }
+  select.value = category;
+}
+
 function editFixedExpense(expense){
   if(busy) return;
   activeFixedEdit = expense;
   document.getElementById("fixedTitle").value = expense.title || "";
-  document.getElementById("fixedCategory").value = expense.category || FIXED_CATEGORIES[0];
+  selectHistoricalCategory("fixedCategory",expense.category || FIXED_CATEGORIES[0]);
   document.getElementById("fixedAmount").value = (expense.amountCents / 100).toFixed(2);
   document.getElementById("fixedDate").value = expense.date;
   document.getElementById("fixedBillingMonth").value = expense.billingMonth;
@@ -411,7 +419,7 @@ function editPersonalExpense(expense){
   if(busy) return;
   activePersonalEdit = expense;
   document.getElementById("personalTitle").value = expense.title || "";
-  document.getElementById("personalCategory").value = expense.category;
+  selectHistoricalCategory("personalCategory",expense.category);
   document.getElementById("personalAmount").value = (expense.amountCents / 100).toFixed(2);
   document.getElementById("personalDate").value = expense.date;
   document.getElementById("personalBillingMonth").value = expense.billingMonth;
