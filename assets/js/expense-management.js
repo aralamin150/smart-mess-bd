@@ -552,7 +552,10 @@ async function saveFixedExpense(event){
         description: document.getElementById("fixedDescription").value.trim(),
         receiptReference: document.getElementById("fixedReceiptReference").value.trim()
       };
-      assertExpenseCanBeEdited(existing, changes, FIXED_CATEGORIES);
+      assertExpenseCanBeEdited(existing, changes, [
+        ...FIXED_CATEGORIES,
+        ...categoryRegistry.filter((item)=>item.type === "fixed").flatMap((item)=>item.aliases)
+      ]);
       await writeExpense({
         type: "fixed",
         expense: existing,
