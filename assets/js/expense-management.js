@@ -18,6 +18,10 @@ import {
   isPersonalExpenseEnabled,
   parseAmountToCents
 } from "./expense-helpers.mjs";
+import {
+  addExpenseCategory, buildDefaultCategoryRegistry, deleteExpenseCategory,
+  normalizeCategoryRegistry, renameExpenseCategory
+} from "./expense-category-helpers.mjs";
 
 const fixedPanel = document.getElementById("fixedExpensePanel");
 const fixedForm = document.getElementById("fixedExpenseForm");
@@ -27,14 +31,16 @@ const personalPanel = document.getElementById("personalExpensePanel");
 const personalForm = document.getElementById("personalExpenseForm");
 const personalTable = document.getElementById("personalExpenseHistory");
 const statusBox = document.getElementById("expenseManagementStatus");
-const FIXED_CATEGORIES = [
-  "House Rent", "Electricity", "Gas", "Water", "Internet", "Cleaning",
+let FIXED_CATEGORIES = [
+  "Food Expense", "House Rent", "Electricity", "Gas", "Water", "Internet", "Cleaning",
   "Maintenance", "Caretaker", "Common Supplies", "Other Fixed Expense"
 ];
-const PERSONAL_CATEGORIES = [
+let PERSONAL_CATEGORIES = [
   "Personal Food", "Medicine", "Personal Shopping", "Personal Items",
   "Personal Transport", "Other Personal Expense"
 ];
+let categoryRegistry = buildDefaultCategoryRegistry();
+let categoryRevision = 0;
 
 let tenantMembers = [];
 let fixedExpenses = [];
@@ -548,7 +554,7 @@ async function saveFixedExpense(event){
     }else{
       const input = fixedFormValues();
       const allocationTime = new Date().toISOString();
-      const validated = assertFixedExpenseInput(input, tenantMembers, allocationTime);
+      const validated = assertFixedExpenseInput(input, tenantMembers, allocationTime, FIXED_CATEGORIES);
       const expenseId = crypto.randomUUID();
       const auditId = crypto.randomUUID();
       const expenseRef = doc(db, "expenses", expenseId);
@@ -620,7 +626,7 @@ async function savePersonalExpense(event){
       });
     }else{
       const input = personalFormValues();
-      const validated = assertPersonalExpenseInput(input, tenantMembers);
+      const validated = assertPersonalExpenseInput(input, tenantMembers, PERSONAL_CATEGORIES);
       const memberRef = doc(db, "members", validated.memberId);
       const personalId = crypto.randomUUID();
       const auditId = crypto.randomUUID();
@@ -650,7 +656,7 @@ async function savePersonalExpense(event){
               data: payingMember.data()
             }] : [])
           ];
-          const finalRecord = assertPersonalExpenseInput(input, currentMembers);
+          const finalRecord = assertPersonalExpenseInput(input, currentMembers, PERSONAL_CATEGORIES);
         const recordToSave = {
           ...finalRecord,
           createdBy: auth.currentUser.uid,
@@ -688,11 +694,132 @@ function bindDateMonth(dateId, monthId){
   });
 }
 
+async function loadCategoryRegistry(){
+  const snapshot = await getDoc(doc(db, "settings", "expense_categories"));
+  categoryRegistry = snapshot.exists()
+    ? normalizeCategoryRegistry({categories:snapshot.data().categories || []})
+    : buildDefaultCategoryRegistry();
+  categoryRevision = snapshot.exists() && Number.isSafeInteger(snapshot.data().revision)
+    ? snapshot.data().revision : 0;
+  FIXED_CATEGORIES = categoryRegistry.filter((item)=>item.active && item.type === "fixed").map((item)=>item.name);
+  PERSONAL_CATEGORIES = categoryRegistry.filter((item)=>item.active && item.type === "personal").map((item)=>item.name);
+  renderCategoryManagement();
+}
+
+function renderCategoryManagement(){
+  const panel = document.getElementById("expenseCategoryPanel");
+  const list = document.getElementById("expenseCategoryList");
+  const history = document.getElementById("expenseCategoryHistory");
+  if(!panel || !list || !history) return;
+  panel.hidden = false;
+  list.replaceChildren();
+  const events = [];
+  categoryRegistry.forEach((category)=>{
+    const row = document.createElement("div");
+    row.className = "list-group-item d-flex flex-wrap align-items-center gap-2";
+    const name = document.createElement("strong");
+    name.className = "me-auto";
+    name.textContent = category.name + (category.type === "fixed" ? " · Mess" : " · Personal");
+    const rename = document.createElement("input");
+    rename.className = "form-control form-control-sm";
+    rename.style.maxWidth = "220px";
+    rename.maxLength = 60;
+    rename.value = category.name;
+    const save = makeActionButton("Rename", "btn btn-sm btn-outline-primary", async()=>{
+      try{
+        const next = renameExpenseCategory(categoryRegistry,category.id,rename.value,{
+          actorUid:auth.currentUser.uid,at:new Date().toISOString()
+        });
+        if(next === categoryRegistry) return;
+        await persistCategoryRegistry(next,"expense_category_renamed",category.id,
+          {name:category.name},{name:rename.value.trim()});
+        await loadCategoryRegistry();
+        resetFixedForm(); resetPersonalForm();
+        message("Category renamed. Historical entries and previous names are preserved.");
+      }catch(error){ message(error.message,true); }
+    });
+    row.append(name,rename,save);
+    if(!category.isDefault){
+      row.append(makeActionButton("Delete", "btn btn-sm btn-outline-danger", async()=>{
+        try{
+          const [fixed,personal] = await Promise.all([
+            getDocs(collection(db,"expenses")),getDocs(collection(db,"personalExpenses"))
+          ]);
+          const names = new Set([category.name,...category.aliases].map((item)=>item.toLocaleLowerCase()));
+          const usageCount = [
+            ...fixed.docs.map((item)=>item.data()).filter((item)=>item.expenseType === "fixed"),
+            ...personal.docs.map((item)=>item.data())
+          ].filter((item)=>names.has(String(item.category || "").toLocaleLowerCase())).length;
+          const next = deleteExpenseCategory(categoryRegistry,category.id,{usageCount});
+          await persistCategoryRegistry(next,"expense_category_archived",category.id,
+            {name:category.name},{deleted:true});
+          await loadCategoryRegistry();
+          resetFixedForm(); resetPersonalForm();
+          message("Unused category deleted.");
+        }catch(error){ message(error.message,true); }
+      }));
+    }else{
+      const protectedLabel = document.createElement("span");
+      protectedLabel.className = "badge text-bg-secondary";
+      protectedLabel.textContent = "Default";
+      row.appendChild(protectedLabel);
+    }
+    list.appendChild(row);
+    category.history.forEach((entry)=>events.push({category:category.name,...entry}));
+  });
+  events.sort((a,b)=>String(b.at || "").localeCompare(String(a.at || "")));
+  history.textContent = events.length
+    ? events.map((item)=>`${item.action}: ${item.oldName ? item.oldName+" → "+item.newName : item.name || item.category} · ${item.actorUid || "system"} · ${item.at || ""}`).join(" | ")
+    : "No category changes yet.";
+}
+
+async function persistCategoryRegistry(nextCategories,action,recordId,before,after){
+  const registryRef = doc(db,"settings","expense_categories");
+  const auditId = crypto.randomUUID();
+  const auditRef = doc(db,"membershipAudit",auditId);
+  await runTransaction(db,async(transaction)=>{
+    const snapshot = await transaction.get(registryRef);
+    const currentRevision = snapshot.exists() && Number.isSafeInteger(snapshot.data().revision)
+      ? snapshot.data().revision : 0;
+    if(currentRevision !== categoryRevision){
+      throw new Error("Category settings changed elsewhere. Reload and try again.");
+    }
+    transaction.set(registryRef,{
+      categories:nextCategories,
+      revision:currentRevision+1,
+      updatedBy:auth.currentUser.uid,
+      updatedAt:serverTimestamp()
+    });
+    transaction.set(auditRef,makeAudit(action,recordId,before,after));
+  });
+  categoryRegistry = nextCategories;
+  categoryRevision += 1;
+}
+
+document.getElementById("expenseCategoryForm")?.addEventListener("submit",async(event)=>{
+  event.preventDefault();
+  try{
+    await requireManager();
+    const id = crypto.randomUUID();
+    const name = document.getElementById("newCategoryName").value;
+    const type = document.getElementById("newCategoryType").value;
+    const next = addExpenseCategory(categoryRegistry,{
+      id,type,name,actorUid:auth.currentUser.uid,at:new Date().toISOString()
+    });
+    await persistCategoryRegistry(next,"expense_category_created",id,null,{name:name.trim(),type});
+    document.getElementById("expenseCategoryForm").reset();
+    await loadCategoryRegistry();
+    resetFixedForm(); resetPersonalForm();
+    message("New expense category added.");
+  }catch(error){ message(error.message,true); }
+});
+
 async function init(){
   if(!fixedPanel || !fixedForm || !personalForm) return;
   try{
     await requireManager();
     fixedPanel.hidden = false;
+    await loadCategoryRegistry();
     await loadMembers();
     appendOptions(document.getElementById("fixedCategory"), FIXED_CATEGORIES);
     appendOptions(document.getElementById("personalCategory"), PERSONAL_CATEGORIES);
