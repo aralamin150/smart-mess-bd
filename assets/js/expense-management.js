@@ -22,6 +22,7 @@ import {
   addExpenseCategory, buildDefaultCategoryRegistry, deleteExpenseCategory,
   normalizeCategoryRegistry, renameExpenseCategory
 } from "./expense-category-helpers.mjs";
+import { normalizeCurrencySettings } from "./mess-config-helpers.mjs";
 
 const fixedPanel = document.getElementById("fixedExpensePanel");
 const fixedForm = document.getElementById("fixedExpenseForm");
@@ -41,6 +42,7 @@ let PERSONAL_CATEGORIES = [
 ];
 let categoryRegistry = buildDefaultCategoryRegistry();
 let categoryRevision = 0;
+let currentCurrencySettings = normalizeCurrencySettings();
 
 let tenantMembers = [];
 let fixedExpenses = [];
@@ -87,6 +89,9 @@ function makeAudit(action, recordId, before, after, reason = null){
 function auditSummary(record){
   if(!record) return null;
   return {
+    currencyCode:record.currencyCode || "BDT",
+    currencySymbol:record.currencySymbol || "৳",
+    currencyVersion:record.currencyVersion || 1,
     expenseType: record.expenseType,
     amountCents: record.amountCents,
     category: record.category,
@@ -281,9 +286,9 @@ function addCell(row, value){
   return cell;
 }
 
-function money(cents){
+function money(cents,symbol = currentCurrencySettings.currency){
   if(!Number.isSafeInteger(cents)) return "Unavailable";
-  return `${(cents / 100).toFixed(2)} ৳`;
+  return `${(cents / 100).toFixed(2)} ${symbol || "৳"}`;
 }
 
 function makeActionButton(text, className, handler){
@@ -318,13 +323,13 @@ function renderFixedHistory(){
     addCell(row, expense.billingMonth);
     addCell(row, expense.title);
     addCell(row, expense.category);
-    addCell(row, money(expense.amountCents));
+    addCell(row, money(expense.amountCents,expense.currencySymbol || "৳"));
     addCell(row, expense.paymentSource === "mess_fund"
       ? (expense.fundPaymentStatus === "paid" ? "Paid from Mess Fund" : "Awaiting Fund payment")
       : `Personal money (${expense.payingMemberName || "—"})`);
     const allocationCell = addCell(row, "");
     allocationCell.textContent = (expense.allocationSnapshot || [])
-      .map((item)=>`${item.memberName}: ${money(item.amountCents)}`)
+      .map((item)=>`${item.memberName}: ${money(item.amountCents,expense.currencySymbol || "৳")}`)
       .join("; ") || "Legacy / unallocated";
     addCell(row, expense.status === "void" ? `Voided: ${expense.voidReason || "—"}` : "Active");
     const actions = document.createElement("td");
@@ -576,6 +581,12 @@ async function saveFixedExpense(event){
         const finalRecord = validated;
         const recordToSave = {
           ...finalRecord,
+          currencyCode:currentCurrencySettings.currencyCode,
+          currencySymbol:currentCurrencySettings.currency,
+          currencyVersion:currentCurrencySettings.currencyVersion,
+          currencyCode:currentCurrencySettings.currencyCode,
+          currencySymbol:currentCurrencySettings.currency,
+          currencyVersion:currentCurrencySettings.currencyVersion,
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -833,6 +844,10 @@ async function init(){
   if(!fixedPanel || !fixedForm || !personalForm) return;
   try{
     await requireManager();
+    const currencySnapshot = await getDoc(doc(db,"settings","mess_settings"));
+    currentCurrencySettings = normalizeCurrencySettings(
+      currencySnapshot.exists() ? currencySnapshot.data() : {}
+    );
     fixedPanel.hidden = false;
     await loadCategoryRegistry();
     await loadMembers();
