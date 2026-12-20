@@ -19,7 +19,7 @@ async function setup(){
     const db = context.firestore();
     await Promise.all([
       setDoc(doc(db, "users/admin"), { messId, role:"admin", status:"active" }),
-      setDoc(doc(db, "users/manager"), { messId, role:"manager", status:"active" }),
+      setDoc(doc(db, "users/manager"), { messId, role:"manager", status:"active", actionPermissions:["menus.create"] }),
       setDoc(doc(db, "users/legacy-manager"), { messId, role:"manager", status:"active" }),
       setDoc(doc(db, `messes/${messId}`), { ownerUid:"admin", name:"Permission Test Mess" }),
       setDoc(doc(db, `messes/${messId}/userPermissions/manager`), {
