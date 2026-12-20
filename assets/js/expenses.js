@@ -128,6 +128,7 @@ let editBillId = null;
 let editedBill = null;
 let savingBill = false;
 let canWriteMarket = false;
+let marketRole = null;
 const marketPaymentFields = [
   "fundPaymentStatus", "fundTransactionId", "fundPaidAt",
   "fundPaidBy", "fundPaidAmountCents"
@@ -143,6 +144,7 @@ async function requireMarketManager(){
   if(!canManageExpenses(profile, messId)){
     throw new Error("Only an active Manager/Admin in this mess can manage Bazaar bills.");
   }
+  marketRole = profile.role;
   return { user, messId, profile };
 }
 
@@ -759,7 +761,7 @@ ${expense.status === "void" ? `Voided: ${escapeMarketText(expense.voidReason || 
 
 <td>
 ${
-canWriteMarket && marketBillCanBeChanged(expense)
+canWriteMarket && marketRole === "admin" && marketBillCanBeChanged(expense)
 ?
 
 `
