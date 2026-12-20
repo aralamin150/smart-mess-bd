@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isActiveMembership, subscriptionExpiryMillis } from "../lib/core/security.js";
+import { isActiveMembership, subscriptionExpiryMillis, normalizeMessActionPermissions } from "../lib/core/security.js";
 import { validateRoleMutation, validateStatusMutation } from "../lib/core/roles.js";
 
 const admin = { uid: "admin-1", messId: "mess-a", role: "admin", status: "active" };
@@ -74,4 +74,13 @@ test("subscription validation fails closed for malformed and unsupported expiry 
   assert.equal(isActiveMembership({ status: "active", subscriptionExpiresAt: { toMillis: () => Number.NaN } }), false);
   assert.equal(isActiveMembership({ status: "active", subscriptionStatus: "expired" }), false);
   assert.equal(subscriptionExpiryMillis("2030-01-01T00:00:00.000Z"), null);
+});
+
+test("Manager action permissions accept only registered CRUD operations and normalize deterministically", () => {
+  assert.deepEqual(normalizeMessActionPermissions(["menus.create", "menus.update", "menus.create"]), [
+    "menus.create", "menus.update"
+  ]);
+  assert.deepEqual(normalizeMessActionPermissions([]), []);
+  assert.throws(() => normalizeMessActionPermissions(["system.erase"]), /Unsupported action permission/);
+  assert.throws(() => normalizeMessActionPermissions("menus.create"), /must be an array/);
 });
