@@ -19,6 +19,25 @@
           <div style="min-width:min(100%,360px)"><label class="form-label" for="globalMessSelect">Active Mess</label><select id="globalMessSelect" class="form-select"><option value="">Loading Mess list…</option></select><small id="globalMessStatus" class="text-muted"></small></div>
         </div>
       </section>
+      <section id="globalMenuPanel" class="admin-panel mb-4" hidden>
+        <div class="mb-3"><h2 class="h5 mb-1">Menu & Submenu Manager</h2><p class="small text-muted mb-0">Add, edit, disable or remove app navigation items. Set a Parent ID to create a submenu. New feature pages still require their own code and security rules.</p></div>
+        <form id="globalMenuForm" class="row g-2">
+          <div class="col-md-3"><label class="form-label" for="globalMenuId">Menu ID</label><input id="globalMenuId" class="form-control" required maxlength="48" pattern="[a-z][a-z0-9_-]{1,47}" placeholder="inventory"></div>
+          <div class="col-md-3"><label class="form-label" for="globalMenuLabel">Menu label</label><input id="globalMenuLabel" class="form-control" required maxlength="60" placeholder="Inventory"></div>
+          <div class="col-md-4"><label class="form-label" for="globalMenuPath">App page path</label><input id="globalMenuPath" class="form-control" required maxlength="180" placeholder="pages/inventory/inventory.html"></div>
+          <div class="col-md-2"><label class="form-label" for="globalMenuParent">Parent menu</label><select id="globalMenuParent" class="form-select"><option value="">Top-level menu</option></select></div>
+          <div class="col-md-2"><label class="form-label" for="globalMenuIcon">Icon / emoji</label><input id="globalMenuIcon" class="form-control" maxlength="12" placeholder="📦"></div>
+          <div class="col-md-2"><label class="form-label" for="globalMenuOrder">Display order</label><input id="globalMenuOrder" class="form-control" type="number" min="0" max="10000" value="100"></div>
+          <div class="col-md-3 d-flex align-items-end"><label class="form-check mb-2"><input id="globalMenuEnabled" class="form-check-input" type="checkbox" checked> <span class="form-check-label">Enabled</span></label></div>
+          <div class="col-12"><span class="form-label d-block">Visible to roles</span>
+            <label class="form-check form-check-inline"><input class="form-check-input global-menu-role" type="checkbox" value="admin" checked> Admin</label>
+            <label class="form-check form-check-inline"><input class="form-check-input global-menu-role" type="checkbox" value="manager" checked> Manager</label>
+            <label class="form-check form-check-inline"><input class="form-check-input global-menu-role" type="checkbox" value="viewer" checked> Viewer</label>
+          </div>
+          <div class="col-12 d-flex gap-2 flex-wrap"><button id="globalMenuSave" class="btn btn-success" type="submit">Save menu item</button><button id="globalMenuReset" class="btn btn-outline-secondary" type="button">Clear form</button><span id="globalMenuStatus" class="small align-self-center" role="status"></span></div>
+        </form>
+        <div class="table-responsive mt-3"><table class="admin-table"><thead><tr><th>Menu</th><th>ID / Parent</th><th>Page</th><th>Roles</th><th>Status</th><th>Actions</th></tr></thead><tbody id="globalMenuRows"><tr><td colspan="6">No custom menu entries yet.</td></tr></tbody></table></div>
+      </section>
       <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Active members</small><div id="metricMembers" class="metric-value">—</div><small>Member directory</small></div></div>
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Meals this month</small><div id="metricMeals" class="metric-value">—</div><small>Current accounting month</small></div></div>
