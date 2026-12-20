@@ -43,7 +43,7 @@ function settingsData() {
     fundLowAlertEnabled: true, fundLowBalanceLimit: 1000,
     notifyBazarDuty: true, notifyBazarExpense: true, notifyFundAlerts: true,
     notifyMealReminder: true, notifyMonthlyClose: true, notifySystem: true,
-    updatedBy: "manager", updatedAt: serverTimestamp()
+    updatedBy: "admin", updatedAt: serverTimestamp()
   };
 }
 
