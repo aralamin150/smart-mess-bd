@@ -51,7 +51,6 @@ export const MESS_ACTION_PERMISSIONS = [
   "deposits.create",
   "fundTransactions.create",
   "fundReconciliations.create",
-  "fundDeposits.create",
   "members.create",
   "members.update",
   "invitations.create",
