@@ -113,7 +113,7 @@ async function requireActor(
   request: CallableRequest<unknown>,
   messIdInput: unknown,
   allowedRoles: Role[]
-): Promise<ProfileLike & { uid: string; messId: string; role: Role }> {
+): Promise<ProfileLike & { uid: string; messId: string; role: Role; globalAdmin?: boolean }> {
   const uid = requestUid(request);
   let messId: string;
   try {
