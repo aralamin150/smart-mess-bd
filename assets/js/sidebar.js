@@ -153,7 +153,10 @@
         try{
           const snapshot = await getDoc(doc(db,'system','uiRegistry'));
           if(!snapshot.exists()) return;
-          const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || 'viewer';
+          const tokenResult = await user.getIdTokenResult();
+          const role = tokenResult.claims.globalAdmin === true
+            ? 'admin'
+            : sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || 'viewer';
           const entries = (Array.isArray(snapshot.data().menus) ? snapshot.data().menus : [])
             .filter(entry=>entry && entry.enabled === true && Array.isArray(entry.roles) && entry.roles.includes(role))
             .sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0));
