@@ -21,6 +21,7 @@ import {
   isRole,
   normalizeEmail,
   normalizePermissions,
+  normalizeMessActionPermissions,
   type ProfileLike,
   type Role
 } from "./core/security.js";
@@ -434,6 +435,72 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
     });
   } catch (error) {
     throw mapUnexpectedError(error, "setUserStatus failed");
+  }
+});
+
+export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = inputObject(request.data);
+  let messId: string, targetUid: string, idempotencyKey: string, permissions: ReturnType<typeof normalizeMessActionPermissions>;
+  try {
+    messId = assertDocumentId(data.messId, "messId");
+    targetUid = assertDocumentId(data.targetUid, "targetUid");
+    idempotencyKey = assertIdempotencyKey(data.idempotencyKey);
+    permissions = normalizeMessActionPermissions(data.permissions);
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Invalid permission request.");
+  }
+  const actor = await requireActor(request, messId, ["admin"]);
+  if (actor.uid === targetUid) throw new HttpsError("permission-denied", "An account cannot change its own permissions.");
+  await consumeRateLimit(messId, actor.uid, "setUserActionPermissions");
+  try {
+    const requestHash = hashValue({ actorUid: actor.uid, messId, targetUid, permissions });
+    return await db.runTransaction(async (transaction) => {
+      const operationRef = idempotencyRef(messId, "setUserActionPermissions", idempotencyKey);
+      const actorRef = db.doc(`users/${actor.uid}`);
+      const targetRef = db.doc(`users/${targetUid}`);
+      const tenantRef = db.doc(`messes/${messId}`);
+      const permissionRef = db.doc(`messes/${messId}/userPermissions/${targetUid}`);
+      const [actorSnapshot, targetSnapshot, tenantSnapshot, permissionSnapshot, operationSnapshot] = await Promise.all([
+        transaction.get(actorRef), transaction.get(targetRef), transaction.get(tenantRef),
+        transaction.get(permissionRef), transaction.get(operationRef)
+      ]);
+      if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
+        throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
+      }
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, messId, ["admin"], isGlobalAdminRequest(request));
+      if (operationSnapshot.exists) {
+        if (operationSnapshot.data()?.requestHash !== requestHash) {
+          throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
+        }
+        return operationSnapshot.data()?.result;
+      }
+      const target = asProfile(targetSnapshot, targetUid);
+      if (target.messId !== messId || target.role !== "manager") {
+        throw new HttpsError("failed-precondition", "Action permissions can only be assigned to a Manager in the selected Mess.");
+      }
+      const before = permissionSnapshot.exists && Array.isArray(permissionSnapshot.data()?.permissions)
+        ? normalizeMessActionPermissions(permissionSnapshot.data()?.permissions)
+        : [];
+      const auditRef = db.collection(`messes/${messId}/userPermissionAudit`).doc();
+      const now = FieldValue.serverTimestamp();
+      transaction.set(permissionRef, {
+        messId, uid: targetUid, permissions,
+        updatedBy: actor.uid, updatedByRole: currentActor.role, updatedAt: now
+      });
+      transaction.create(auditRef, {
+        actorUid: actor.uid, actorRole: currentActor.role, targetUid,
+        action: "manager_action_permissions_updated",
+        before, after: permissions, createdAt: now
+      });
+      const response = { messId, targetUid, permissions, auditId: auditRef.id };
+      transaction.create(operationRef, {
+        operation: "setUserActionPermissions", requestHash, result: response,
+        createdAt: FieldValue.serverTimestamp()
+      });
+      return response;
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "setUserActionPermissions failed");
   }
 });
 
