@@ -43,7 +43,15 @@ export const MESS_ACTION_PERMISSIONS = [
   "settings.update",
   "settings.delete",
   "bazarDutySchedules.create",
-  "bazarDutySchedules.update"
+  "bazarDutySchedules.update",
+  "expenses.create",
+  "expenses.update",
+  "personalExpenses.create",
+  "personalExpenses.update",
+  "deposits.create",
+  "fundTransactions.create",
+  "fundReconciliations.create",
+  "fundDeposits.create"
 ] as const;
 export type MessActionPermission = (typeof MESS_ACTION_PERMISSIONS)[number];
 const MESS_ACTION_PERMISSION_SET = new Set<string>(MESS_ACTION_PERMISSIONS);
