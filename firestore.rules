@@ -2062,30 +2062,7 @@ service cloud.firestore {
             && data.language in ['bn', 'en']
             && data.currencyName is string && data.currencyName.size() > 0 && data.currencyName.size() <= 80
             && data.currencyVersion is int && data.currencyVersion >= 1 && data.currencyVersion <= 10000
-            && (
-            (data.countryCode == 'BD' && data.currencyCode == 'BDT' && data.currency == '৳')
-            || (data.countryCode == 'IN' && data.currencyCode == 'INR' && data.currency == '₹')
-            || (data.countryCode == 'US' && data.currencyCode == 'USD' && data.currency == '$')
-            || (data.countryCode == 'GB' && data.currencyCode == 'GBP' && data.currency == '£')
-            || (data.countryCode == 'AE' && data.currencyCode == 'AED' && data.currency == 'د.إ')
-            || (data.countryCode == 'SA' && data.currencyCode == 'SAR' && data.currency == '﷼')
-            || (data.countryCode == 'QA' && data.currencyCode == 'QAR' && data.currency == 'ر.ق')
-            || (data.countryCode == 'KW' && data.currencyCode == 'KWD' && data.currency == 'د.ك')
-            || (data.countryCode == 'OM' && data.currencyCode == 'OMR' && data.currency == 'ر.ع.')
-            || (data.countryCode == 'BH' && data.currencyCode == 'BHD' && data.currency == 'د.ب')
-            || (data.countryCode == 'MY' && data.currencyCode == 'MYR' && data.currency == 'RM')
-            || (data.countryCode == 'SG' && data.currencyCode == 'SGD' && data.currency == 'S$')
-            || (data.countryCode == 'CA' && data.currencyCode == 'CAD' && data.currency == 'C$')
-            || (data.countryCode == 'AU' && data.currencyCode == 'AUD' && data.currency == 'A$')
-            || (data.countryCode == 'EU' && data.currencyCode == 'EUR' && data.currency == '€')
-            || (data.countryCode == 'JP' && data.currencyCode == 'JPY' && data.currency == '¥')
-            || (data.countryCode == 'KR' && data.currencyCode == 'KRW' && data.currency == '₩')
-            || (data.countryCode == 'TR' && data.currencyCode == 'TRY' && data.currency == '₺')
-            || (data.countryCode == 'PK' && data.currencyCode == 'PKR' && data.currency == '₨')
-            || (data.countryCode == 'NP' && data.currencyCode == 'NPR' && data.currency == 'रू')
-            || (data.countryCode == 'LK' && data.currencyCode == 'LKR' && data.currency == 'Rs')
-            || (data.countryCode == 'ZA' && data.currencyCode == 'ZAR' && data.currency == 'R')
-            )
+
           ))
           && (!data.keys().hasAny(['currencyEffectiveAt']) || data.currencyEffectiveAt is timestamp)
           && data.buaSalary is number && data.buaSalary >= 0 && data.buaSalary <= 100000000
