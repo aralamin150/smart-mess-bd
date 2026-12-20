@@ -158,12 +158,11 @@ service cloud.firestore {
       let close = monthlyClosePath(messId, month);
       let before = get(close);
       let after = getAfter(close);
-      let admin = isAdminOf(messId);
       return validAccountingMonth(month)
         && data.get('billingMonth', month) == month
         && (!data.keys().hasAny(['date']) || dateMatchesAccountingMonth(data.date, month))
-        && (before == null || before.data.status == 'reopened' && admin)
-        && (after == null || after.data.status == 'reopened' && admin);
+        && (before == null || before.data.status == 'reopened' && isAdminOf(messId))
+        && (after == null || after.data.status == 'reopened' && isAdminOf(messId));
     }
 
     function monthId(year, month) {
