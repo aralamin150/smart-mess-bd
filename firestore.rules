@@ -1166,8 +1166,7 @@ service cloud.firestore {
       let auditPath =
         /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(expense.lastAuditId);
       let audit = getAfter(auditPath).data;
-      return canManageMess(messId)
-        && audit is map
+      return audit is map
         && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
         && fixedAllocationAmountsValid(expense)
         && audit.after.amountCents == expense.amountCents
@@ -2243,11 +2242,11 @@ service cloud.firestore {
       match /expenses/{expenseId} {
         allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'expenses');
-        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
+        allow create: if canManageMess(messId)
+          && accountingPeriodIsOpen(messId, request.resource.data)
           && (isLegacyExpenseRecord(request.resource.data)
-            ? canManageMess(messId)
-            : request.resource.data.expenseType == 'fixed'
-              && createFixedExpenseIsAudited(messId, expenseId, request.resource.data));
+            || (request.resource.data.expenseType == 'fixed'
+              && createFixedExpenseIsAudited(messId, expenseId, request.resource.data)));
         allow update: if accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && (request.resource.data.get('fundPaymentStatus', 'unpaid') == 'paid'
