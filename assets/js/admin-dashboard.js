@@ -1,9 +1,10 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { summarizeFundLedger, validateFundDepositLinks } from "./fund-helpers.mjs";
-import { activateGlobalAdmin } from "./backend-client.js";
+import { activateGlobalAdmin, saveGlobalMenuRegistry } from "./backend-client.js";
 import { moneyToCents, sumMoneyInCents } from "./report-helpers.mjs";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
+import { doc as rootDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const state = document.getElementById("adminState");
 const content = document.getElementById("adminContent");
@@ -16,6 +17,155 @@ let tenantId = null;
 let plans = [];
 
 function showError(message){ state.className = "alert alert-danger"; state.textContent = message; }
+let globalMenus = [];
+let editingGlobalMenuId = null;
+
+function menuStatus(message, error = false){
+  const element = document.getElementById("globalMenuStatus");
+  if(element){ element.textContent = message; element.className = "small align-self-center " + (error ? "text-danger" : "text-success"); }
+}
+function resetGlobalMenuForm(){
+  const form = document.getElementById("globalMenuForm");
+  if(!form) return;
+  form.reset();
+  editingGlobalMenuId = null;
+  document.getElementById("globalMenuId").disabled = false;
+  document.getElementById("globalMenuEnabled").checked = true;
+  document.getElementById("globalMenuOrder").value = "100";
+  document.querySelectorAll(".global-menu-role").forEach(input => input.checked = true);
+  document.getElementById("globalMenuSave").textContent = "Save menu item";
+  menuStatus("");
+  renderGlobalMenus();
+}
+function renderGlobalMenus(){
+  const rows = document.getElementById("globalMenuRows");
+  const parent = document.getElementById("globalMenuParent");
+  if(!rows || !parent) return;
+  parent.replaceChildren();
+  const rootOption = document.createElement("option");
+  rootOption.value = "";
+  rootOption.textContent = "Top-level menu";
+  parent.append(rootOption);
+  for(const entry of globalMenus){
+    const option = document.createElement("option");
+    option.value = entry.id;
+    option.textContent = (entry.icon ? entry.icon + " " : "") + entry.label;
+    option.disabled = entry.id === editingGlobalMenuId;
+    parent.append(option);
+  }
+  rows.replaceChildren();
+  if(!globalMenus.length){
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = "No custom menu entries yet.";
+    row.append(cell);
+    rows.append(row);
+    return;
+  }
+  for(const entry of [...globalMenus].sort((a,b)=>a.order-b.order || a.label.localeCompare(b.label))){
+    const row = document.createElement("tr");
+    const menuCell = document.createElement("td");
+    menuCell.textContent = (entry.icon ? entry.icon + " " : "") + entry.label;
+    const idCell = document.createElement("td");
+    idCell.textContent = entry.id + (entry.parentId ? " / " + entry.parentId : " / top-level");
+    const pathCell = document.createElement("td");
+    pathCell.textContent = entry.path;
+    const rolesCell = document.createElement("td");
+    rolesCell.textContent = (entry.roles || []).join(", ");
+    const statusCell = document.createElement("td");
+    statusCell.textContent = entry.enabled ? "Enabled" : "Disabled";
+    const actionCell = document.createElement("td");
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "btn btn-outline-primary btn-sm me-1"; edit.textContent = "Edit";
+    edit.addEventListener("click",()=>editGlobalMenu(entry.id));
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "btn btn-outline-danger btn-sm"; remove.textContent = "Delete";
+    remove.addEventListener("click",()=>deleteGlobalMenu(entry.id));
+    actionCell.append(edit, remove);
+    row.append(menuCell, idCell, pathCell, rolesCell, statusCell, actionCell);
+    rows.append(row);
+  }
+}
+function editGlobalMenu(id){
+  const entry = globalMenus.find(item=>item.id===id);
+  if(!entry) return;
+  editingGlobalMenuId = id;
+  document.getElementById("globalMenuId").value = entry.id;
+  document.getElementById("globalMenuId").disabled = true;
+  document.getElementById("globalMenuLabel").value = entry.label;
+  document.getElementById("globalMenuPath").value = entry.path;
+  document.getElementById("globalMenuParent").value = entry.parentId || "";
+  document.getElementById("globalMenuIcon").value = entry.icon || "";
+  document.getElementById("globalMenuOrder").value = String(entry.order ?? 100);
+  document.getElementById("globalMenuEnabled").checked = entry.enabled !== false;
+  document.querySelectorAll(".global-menu-role").forEach(input=>input.checked=(entry.roles||[]).includes(input.value));
+  document.getElementById("globalMenuSave").textContent = "Update menu item";
+  menuStatus("Editing " + entry.label);
+  renderGlobalMenus();
+}
+async function persistGlobalMenus(nextMenus, successMessage){
+  const save = document.getElementById("globalMenuSave");
+  save.disabled = true;
+  menuStatus("Saving securely…");
+  try{
+    const result = await saveGlobalMenuRegistry({ menus: nextMenus });
+    globalMenus = nextMenus;
+    resetGlobalMenuForm();
+    menuStatus(successMessage + " · " + result.count + " menu item(s).");
+  }catch(error){
+    menuStatus(error.message || "Menu registry update failed.", true);
+  }finally{
+    save.disabled = false;
+  }
+}
+async function deleteGlobalMenu(id){
+  if(!confirm("Delete this menu and all its submenus?")) return;
+  const removeIds = new Set([id]);
+  let changed = true;
+  while(changed){
+    changed = false;
+    for(const item of globalMenus){
+      if(item.parentId && removeIds.has(item.parentId) && !removeIds.has(item.id)){
+        removeIds.add(item.id); changed = true;
+      }
+    }
+  }
+  await persistGlobalMenus(globalMenus.filter(item=>!removeIds.has(item.id)), "Menu item(s) deleted and audited");
+}
+async function loadGlobalMenus(){
+  document.getElementById("globalMenuPanel").hidden = false;
+  const snapshot = await getDoc(rootDoc(db, "system", "uiRegistry"));
+  globalMenus = snapshot.exists() && Array.isArray(snapshot.data().menus) ? snapshot.data().menus : [];
+  renderGlobalMenus();
+  const form = document.getElementById("globalMenuForm");
+  if(!form.dataset.bound){
+    form.dataset.bound = "true";
+    form.addEventListener("submit", async event=>{
+      event.preventDefault();
+      try{
+        const id = document.getElementById("globalMenuId").value.trim().toLowerCase();
+        const roles = [...document.querySelectorAll(".global-menu-role:checked")].map(input=>input.value);
+        if(!roles.length) throw new Error("Select at least one role.");
+        const entry = {
+          id,
+          label: document.getElementById("globalMenuLabel").value.trim(),
+          path: document.getElementById("globalMenuPath").value.trim(),
+          parentId: document.getElementById("globalMenuParent").value || null,
+          icon: document.getElementById("globalMenuIcon").value.trim(),
+          order: Number(document.getElementById("globalMenuOrder").value),
+          enabled: document.getElementById("globalMenuEnabled").checked,
+          roles
+        };
+        const next = editingGlobalMenuId
+          ? globalMenus.map(item=>item.id===editingGlobalMenuId ? entry : item)
+          : [...globalMenus, entry];
+        await persistGlobalMenus(next, editingGlobalMenuId ? "Menu item updated and audited" : "Menu item added and audited");
+      }catch(error){ menuStatus(error.message || "Check the menu fields.", true); }
+    });
+    document.getElementById("globalMenuReset").addEventListener("click",resetGlobalMenuForm);
+  }
+}
 async function readCollection(name){
   try{ return (await getDocs(tenantCollection(db, tenantId, name))).docs.map((item)=>({...item.data(),id:item.id})); }
   catch(error){ return { error: error.message || "Permission denied" }; }
@@ -124,6 +274,7 @@ onAuthStateChanged(auth, async(user)=>{
     }
     if(!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) throw new Error("This page is restricted to an active Mess Admin.");
     if(globalAdmin){
+      await loadGlobalMenus();
       const panel = document.getElementById("globalAdminPanel");
       const selector = document.getElementById("globalMessSelect");
       const status = document.getElementById("globalMessStatus");
