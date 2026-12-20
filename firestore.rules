@@ -2116,8 +2116,8 @@ service cloud.firestore {
         // Admin owns identity, currency, language and financial configuration.
         // Managers may only adjust notification preferences.
         allow read: if belongsToMess(messId);
-        allow create: if isNewManagerSignup(messId)
-          || (isAdminOf(messId) && validMessSettings(request.resource.data));
+        allow create: if (isAdminOf(messId) && validMessSettings(request.resource.data))
+          || isNewManagerSignup(messId);
         allow update: if isAdminOf(messId)
           ? validMessSettings(request.resource.data)
           : canManageMess(messId)
@@ -2204,25 +2204,36 @@ service cloud.firestore {
 
 
       match /{collectionName}/{document=**} {
-        allow read: if collectionName != 'settings'
-          && collectionName in [
-            'meals', 'expenses', 'menus', 'activities', 'settings', 'bills',
+        // Keep this generic match limited to collections without dedicated
+        // security rules. Overlapping broad matches multiply rule evaluation
+        // and can exhaust Firestore's per-request expression budget.
+        allow read: if collectionName in [
+            'meals', 'menus', 'activities', 'bills',
             'invoices', 'payments', 'rooms', 'notices', 'reports'
           ]
           && belongsToMess(messId)
           && canReadMessCollection(messId, collectionName);
-        allow create: if collectionName != 'settings'
+        allow create: if collectionName in [
+            'meals', 'menus', 'activities', 'bills',
+            'invoices', 'payments', 'rooms', 'notices', 'reports'
+          ]
           && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || request.resource.data.get('createdBy', '') == request.auth.uid)
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow update: if collectionName != 'settings'
+        allow update: if collectionName in [
+            'meals', 'menus', 'activities', 'bills',
+            'invoices', 'payments', 'rooms', 'notices', 'reports'
+          ]
           && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || isAdminOf(messId)
             || resource.data.get('createdBy', '') == request.auth.uid
               && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', ''))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow delete: if collectionName != 'settings'
+        allow delete: if collectionName in [
+            'meals', 'menus', 'activities', 'bills',
+            'invoices', 'payments', 'rooms', 'notices', 'reports'
+          ]
           && canWriteOrdinaryCollection(messId, collectionName)
           && (collectionName != 'meals' || isAdminOf(messId))
           && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
