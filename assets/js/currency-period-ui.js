@@ -2,7 +2,6 @@ import { auth, app, db, functionsRegion } from "../../firebase/firebase-config.j
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import { collection, doc, getDoc, getDocs, currentMessId } from "../../firebase/tenant-data.js";
-import { canManageExpenses } from "./expense-helpers.mjs";
 import { SUPPORTED_CURRENCIES } from "./mess-config-helpers.mjs";
 
 const functions = getFunctions(app, functionsRegion);
@@ -102,9 +101,12 @@ async function initialize(user){
   if(!user){status.textContent="Sign in required";openButton.disabled=true;return;}
   const messId=currentMessId();
   const profile=await getDoc(doc(db,"users",user.uid));
-  if(!profile.exists() || !canManageExpenses(profile.data(),messId)){
+  const actorProfile = profile.exists() ? profile.data() : null;
+  if(!actorProfile || actorProfile.messId !== messId ||
+    actorProfile.role !== "admin" ||
+    !["active","Active",undefined].includes(actorProfile.status)){
     openButton.disabled=true;closeButton.disabled=true;
-    tell("Only an active Mess Manager/Admin can manage currency periods.",true);return;
+    tell("Only the active Mess Admin can manage currency periods.",true);return;
   }
   startDate.value=dateToday();
   await loadPeriods();
