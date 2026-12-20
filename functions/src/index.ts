@@ -341,6 +341,9 @@ function normalizeGlobalMenuRegistry(value: unknown): GlobalMenuEntry[] {
       parentId = byId.get(parentId)?.parentId ?? null;
     }
   }
+  if (!entries.some(entry => entry.enabled && entry.roles.includes("admin") && entry.path === "admin-dashboard.html")) {
+    throw new HttpsError("failed-precondition", "Keep the Global Admin Dashboard menu enabled so the navigation can always be recovered.");
+  }
   return entries.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
 }
 
