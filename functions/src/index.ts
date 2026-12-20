@@ -46,6 +46,8 @@ initializeApp();
 const db = getFirestore();
 const adminAuth = getAuth();
 const REGION = process.env.FUNCTIONS_REGION || "asia-south1";
+// The UID is an identifier, not an authentication secret. Authorization still requires a verified Firebase token.
+const GLOBAL_ADMIN_UID = process.env.GLOBAL_ADMIN_UID || "PGtTb4jI9sSSLKiDjavxijlU5ft2";
 const RATE_LIMIT_WINDOW_SECONDS = parsePositiveInt(process.env.RATE_LIMIT_WINDOW_SECONDS, 60, 3600);
 const RATE_LIMIT_MAX_REQUESTS = parsePositiveInt(process.env.RATE_LIMIT_MAX_REQUESTS, 30, 1000);
 const RECOVERY_PLAN_TTL_MINUTES = parsePositiveInt(process.env.RECOVERY_PLAN_TTL_MINUTES, 30, 1440);
@@ -84,7 +86,7 @@ function asProfile(snapshot: DocumentSnapshot, uid: string): ProfileLike & { uid
 }
 
 function isGlobalAdminRequest(request: CallableRequest<unknown>): boolean {
-  const configuredUid = process.env.GLOBAL_ADMIN_UID;
+  const configuredUid = GLOBAL_ADMIN_UID;
   return typeof configuredUid === "string"
     && configuredUid.length > 0
     && request.auth?.uid === configuredUid
@@ -256,7 +258,7 @@ function roleAuditData(
 // single Global Admin custom claim. Client profile fields are never sufficient.
 export const activateGlobalAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
   const uid = requestUid(request);
-  const configuredUid = process.env.GLOBAL_ADMIN_UID;
+  const configuredUid = GLOBAL_ADMIN_UID;
   if (!configuredUid || uid !== configuredUid) {
     throw new HttpsError("permission-denied", "This account is not the configured Global Admin.");
   }
