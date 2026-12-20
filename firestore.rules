@@ -541,11 +541,26 @@ service cloud.firestore {
         );
     }
 
-    function canWriteOrdinaryCollection(messId, collectionName) {
+    function userPermissionPath(messId, uid) {
+      return /databases/$(database)/documents/messes/$(messId)/userPermissions/$(uid);
+    }
+
+    function managerHasActionPermission(messId, permission) {
+      let actor = profile();
+      let permissionPath = userPermissionPath(messId, request.auth.uid);
+      return isGlobalAdmin() || isAdminOf(messId)
+        || (canManageMess(messId)
+          && actor.role == 'manager'
+          && (!exists(permissionPath)
+            || (get(permissionPath).data.permissions is list
+              && get(permissionPath).data.permissions.hasAny([permission]))));
+    }
+
+    function canWriteOrdinaryCollection(messId, collectionName, action) {
       return collectionName in [
         'meals', 'menus', 'activities', 'settings', 'bills', 'invoices',
         'payments', 'rooms', 'notices', 'reports'
-      ] && canManageMess(messId);
+      ] && managerHasActionPermission(messId, collectionName + '.' + action);
     }
 
     function canReadOwnMembership(messId, memberId) {
@@ -2133,7 +2148,21 @@ service cloud.firestore {
       match /settings/expense_categories {
         allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'settings');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'settings');
+        allow create: if canWriteOrdinaryCollection(messId, 'settings', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'settings', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'settings', 'delete');
+      }
+
+      // Permission documents are written only by the audited callable.
+      match /userPermissions/{uid} {
+        allow get: if isAdminOf(messId) || (belongsToMess(messId) && uid == request.auth.uid);
+        allow list: if isAdminOf(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /userPermissionAudit/{eventId} {
+        allow read: if isAdminOf(messId);
+        allow create, update, delete: if false;
       }
 
       function validAssignedBazarMember(messId, memberId, memberName) {
@@ -2155,7 +2184,9 @@ service cloud.firestore {
 
       match /bazarDutySchedules/{scheduleId} {
         allow read: if belongsToMess(messId);
-        allow create, update: if canManageMess(messId)
+        allow create, update: if (resource == null
+            ? managerHasActionPermission(messId, 'bazarDutySchedules.create')
+            : managerHasActionPermission(messId, 'bazarDutySchedules.update'))
           && scheduleId == 'weekly'
           && request.resource.data.keys().hasOnly(['assignments', 'revision', 'updatedBy', 'updatedAt'])
           && request.resource.data.revision is int
@@ -2194,58 +2225,74 @@ service cloud.firestore {
       // alongside every dedicated financial/settings/month-close rule.
       match /meals/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'meals');
-        allow create: if canWriteOrdinaryCollection(messId, 'meals')
+        allow create: if canWriteOrdinaryCollection(messId, 'meals', 'create')
           && request.resource.data.get('createdBy', '') == request.auth.uid
           && accountingPeriodIsOpen(messId, request.resource.data);
-        allow update: if canWriteOrdinaryCollection(messId, 'meals')
+        allow update: if canWriteOrdinaryCollection(messId, 'meals', 'update')
           && (isAdminOf(messId)
             || (resource.data.get('createdBy', '') == request.auth.uid
               && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')))
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data);
-        allow delete: if canWriteOrdinaryCollection(messId, 'meals')
+        allow delete: if canWriteOrdinaryCollection(messId, 'meals', 'delete')
           && isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data);
       }
 
       match /menus/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'menus');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'menus');
+        allow create: if canWriteOrdinaryCollection(messId, 'menus', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'menus', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'menus', 'delete');
       }
 
       match /activities/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'activities');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'activities');
+        allow create: if canWriteOrdinaryCollection(messId, 'activities', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'activities', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'activities', 'delete');
       }
 
       match /bills/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'bills');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'bills');
+        allow create: if canWriteOrdinaryCollection(messId, 'bills', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'bills', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'bills', 'delete');
       }
 
       match /invoices/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'invoices');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'invoices');
+        allow create: if canWriteOrdinaryCollection(messId, 'invoices', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'invoices', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'invoices', 'delete');
       }
 
       match /payments/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'payments');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'payments');
+        allow create: if canWriteOrdinaryCollection(messId, 'payments', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'payments', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'payments', 'delete');
       }
 
       match /rooms/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'rooms');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'rooms');
+        allow create: if canWriteOrdinaryCollection(messId, 'rooms', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'rooms', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'rooms', 'delete');
       }
 
       match /notices/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'notices');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'notices');
+        allow create: if canWriteOrdinaryCollection(messId, 'notices', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'notices', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'notices', 'delete');
       }
 
       match /reports/{document=**} {
         allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'reports');
-        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'reports');
+        allow create: if canWriteOrdinaryCollection(messId, 'reports', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'reports', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'reports', 'delete');
       }
 
       match /expenses/{expenseId} {
