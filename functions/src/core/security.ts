@@ -11,6 +11,43 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+export const MESS_ACTION_PERMISSIONS = [
+  "meals.create",
+  "meals.update",
+  "meals.delete",
+  "menus.create",
+  "menus.update",
+  "menus.delete",
+  "activities.create",
+  "activities.update",
+  "activities.delete",
+  "bills.create",
+  "bills.update",
+  "bills.delete",
+  "invoices.create",
+  "invoices.update",
+  "invoices.delete",
+  "payments.create",
+  "payments.update",
+  "payments.delete",
+  "rooms.create",
+  "rooms.update",
+  "rooms.delete",
+  "notices.create",
+  "notices.update",
+  "notices.delete",
+  "reports.create",
+  "reports.update",
+  "reports.delete",
+  "settings.create",
+  "settings.update",
+  "settings.delete",
+  "bazarDutySchedules.create",
+  "bazarDutySchedules.update"
+] as const;
+export type MessActionPermission = (typeof MESS_ACTION_PERMISSIONS)[number];
+const MESS_ACTION_PERMISSION_SET = new Set<string>(MESS_ACTION_PERMISSIONS);
+
 const ROLE_SET = new Set<string>(ROLES);
 const PERMISSION_SET = new Set<string>(PERMISSIONS);
 
@@ -77,6 +114,17 @@ export function normalizePermissions(value: unknown): Permission[] {
       throw new Error(`Unsupported permission: ${String(permission)}`);
     }
     return permission as Permission;
+  }))];
+  return normalized.sort();
+}
+
+export function normalizeMessActionPermissions(value: unknown): MessActionPermission[] {
+  if (!Array.isArray(value)) throw new Error("Action permissions must be an array.");
+  const normalized = [...new Set(value.map((permission) => {
+    if (typeof permission !== "string" || !MESS_ACTION_PERMISSION_SET.has(permission)) {
+      throw new Error(`Unsupported action permission: ${String(permission)}`);
+    }
+    return permission as MessActionPermission;
   }))];
   return normalized.sort();
 }
