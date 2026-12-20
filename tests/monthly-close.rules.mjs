@@ -253,7 +253,7 @@ test("two re-closes advance once each and preserve all earlier snapshots and reo
   await assertFails(reopen(path, manager, "Manager cannot reopen a closed month"));
   await reopen(path, admin, "Correct confirmed charge");
   await close(path, manager, 2, "close-v2");
-  const stale = writeBatch(manager.db);
+  const stale = writeBatch(admin.db);
   stageReopen(stale, path, admin, "This reason was entered for version one", "unique-stale-attempt", 1);
   await assertFails(stale.commit());
   const secondEvent = doc(manager.db, `${path}/monthlyCloseEvents/close-v2`);
