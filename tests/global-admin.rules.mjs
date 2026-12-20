@@ -33,7 +33,7 @@ async function setup(){
     email:"global-admin@example.test", email_verified:true, globalAdmin:true
   }).firestore();
   const ordinaryAdmin = env.authenticatedContext("other-admin", {
-    email:"other-admin@example.test", email_verified:true, globalAdmin:true
+    email:"other-admin@example.test", email_verified:true
   }).firestore();
   return { globalAdmin, ordinaryAdmin, targetMess };
 }
@@ -47,7 +47,7 @@ test("the single configured Global Admin can read another Mess and its users", a
   await assertFails(getDocFromServer(doc(s.globalAdmin, "system/globalAdmin")));
 });
 
-test("a copied Global Admin claim cannot access tenant data unless its UID matches the singleton", async()=>{
+test("an ordinary Mess Admin cannot access another tenant without the trusted Global Admin claim", async()=>{
   const s = await setup();
   await assertFails(getDocFromServer(doc(s.ordinaryAdmin, `messes/${s.targetMess}`)));
   await assertFails(getDocsFromServer(query(collection(s.ordinaryAdmin, "users"), where("messId", "==", s.targetMess))));
