@@ -20,6 +20,7 @@ async function call(name, data) {
 }
 
 export function activateGlobalAdmin(data = {}) { return call("activateGlobalAdmin", data); }
+export function saveGlobalMenuRegistry(data) { return call("saveGlobalMenuRegistry", data); }
 export function provisionManagedUser(data) { return call("provisionManagedUser", data); }
 export function setUserActionPermissions(data) { return call("setUserActionPermissions", data); }
 export function manageRole(data) { return call("manageRole", data); }
