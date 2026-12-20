@@ -548,7 +548,7 @@ service cloud.firestore {
         || (activeManager && (
           actor.role == 'admin'
           || (actor.role == 'manager'
-            && (!actor.keys().hasAny(['actionPermissions'])
+            && ((!actor.keys().hasAny(['actionPermissions']) && permission != 'meals.delete')
               || (actionPermissions is list && actionPermissions.hasAny([permission]))))
         ));
     }
@@ -2240,7 +2240,6 @@ service cloud.firestore {
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data);
         allow delete: if canWriteOrdinaryCollection(messId, 'meals', 'delete')
-          && isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data);
       }
 
