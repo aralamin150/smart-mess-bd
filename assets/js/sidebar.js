@@ -141,5 +141,59 @@
     }
   });
   mobileLayout.addEventListener('change', syncLayout);
+  async function loadDynamicMenuRegistry(){
+    try{
+      const [{auth,db},{onAuthStateChanged},{doc,getDoc}] = await Promise.all([
+        import('../../firebase/firebase-config.js'),
+        import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js')
+      ]);
+      onAuthStateChanged(auth, async(user)=>{
+        if(!user || !user.emailVerified) return;
+        try{
+          const snapshot = await getDoc(doc(db,'system','uiRegistry'));
+          if(!snapshot.exists()) return;
+          const role = sessionStorage.getItem('userRole') || localStorage.getItem('userRole') || 'viewer';
+          const entries = (Array.isArray(snapshot.data().menus) ? snapshot.data().menus : [])
+            .filter(entry=>entry && entry.enabled === true && Array.isArray(entry.roles) && entry.roles.includes(role))
+            .sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0));
+          const visibleIds = new Set(entries.map(entry=>entry.id));
+          const nodes = new Map();
+          for(const entry of entries){
+            const item = document.createElement('li');
+            item.className = 'nav-item';
+            item.dataset.menuId = entry.id;
+            const link = document.createElement('a');
+            link.className = 'nav-link';
+            link.href = new URL(entry.path, appRoot);
+            link.textContent = (entry.icon ? entry.icon + ' ' : '') + entry.label;
+            if(link.pathname === location.pathname){
+              link.classList.add('active');
+              link.setAttribute('aria-current','page');
+            }
+            item.append(link);
+            nodes.set(entry.id,item);
+          }
+          for(const entry of entries){
+            const item = nodes.get(entry.id);
+            if(entry.parentId && visibleIds.has(entry.parentId)){
+              const parentItem = nodes.get(entry.parentId);
+              let submenu = parentItem.querySelector(':scope > ul');
+              if(!submenu){
+                submenu = document.createElement('ul');
+                submenu.className = 'nav flex-column ms-3';
+                parentItem.append(submenu);
+                parentItem.classList.add('has-submenu');
+              }
+              submenu.append(item);
+            }else if(!entry.parentId){
+              links.append(item);
+            }
+          }
+        }catch(error){ console.warn('Dynamic menu registry could not be loaded.',error); }
+      });
+    }catch(error){ console.warn('Dynamic menu support is unavailable.',error); }
+  }
+  loadDynamicMenuRegistry();
   syncLayout();
 })();
