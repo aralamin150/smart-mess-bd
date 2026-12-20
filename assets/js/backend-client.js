@@ -19,6 +19,7 @@ async function call(name, data) {
   return response.data;
 }
 
+export function activateGlobalAdmin(data = {}) { return call("activateGlobalAdmin", data); }
 export function provisionManagedUser(data) { return call("provisionManagedUser", data); }
 export function manageRole(data) { return call("manageRole", data); }
 export function setUserStatus(data) { return call("setUserStatus", data); }
