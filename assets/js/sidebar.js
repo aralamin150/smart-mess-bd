@@ -160,6 +160,8 @@
           const entries = (Array.isArray(snapshot.data().menus) ? snapshot.data().menus : [])
             .filter(entry=>entry && entry.enabled === true && Array.isArray(entry.roles) && entry.roles.includes(role))
             .sort((a,b)=>(Number(a.order)||0)-(Number(b.order)||0));
+          if(!entries.length) return;
+          links.replaceChildren();
           const visibleIds = new Set(entries.map(entry=>entry.id));
           const nodes = new Map();
           for(const entry of entries){
