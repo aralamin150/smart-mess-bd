@@ -317,7 +317,7 @@ function normalizeGlobalMenuRegistry(value: unknown): GlobalMenuEntry[] {
     }
     const parentId = data.parentId == null || data.parentId === ""
       ? null : assertNonEmptyString(data.parentId, "parentId", 48).toLowerCase();
-    const icon = data.icon == null ? "" : assertNonEmptyString(data.icon, "menu icon", 12);
+    const icon = data.icon == null || data.icon === "" ? "" : assertNonEmptyString(data.icon, "menu icon", 12);
     const order = data.order;
     if (typeof order !== "number" || !Number.isInteger(order) || order < 0 || order > 10000) {
       throw new HttpsError("invalid-argument", "Menu order must be an integer between 0 and 10000.");
