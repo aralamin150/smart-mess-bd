@@ -288,6 +288,92 @@ export const activateGlobalAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
   }
 });
 
+type GlobalMenuEntry = {
+  id: string;
+  label: string;
+  path: string;
+  parentId: string | null;
+  icon: string;
+  order: number;
+  enabled: boolean;
+  roles: Array<"admin" | "manager" | "viewer">;
+};
+
+function normalizeGlobalMenuRegistry(value: unknown): GlobalMenuEntry[] {
+  if (!Array.isArray(value) || value.length > 60) {
+    throw new HttpsError("invalid-argument", "Menu registry must be an array with at most 60 entries.");
+  }
+  const entries = value.map((item): GlobalMenuEntry => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new HttpsError("invalid-argument", "Each menu entry must be an object.");
+    }
+    const data = item as Record<string, unknown>;
+    const id = assertNonEmptyString(data.id, "menu id", 48).toLowerCase();
+    if (!/^[a-z][a-z0-9_-]{1,47}$/.test(id)) throw new HttpsError("invalid-argument", "Menu IDs must be safe lowercase identifiers.");
+    const label = assertNonEmptyString(data.label, "menu label", 60);
+    const path = assertNonEmptyString(data.path, "menu path", 180);
+    if (!/^[A-Za-z0-9_./-]+\.html$/.test(path) || path.startsWith("/") || path.includes("..") || path.includes("://")) {
+      throw new HttpsError("invalid-argument", "Menu paths must be safe relative HTML paths inside the app.");
+    }
+    const parentId = data.parentId == null || data.parentId === ""
+      ? null : assertNonEmptyString(data.parentId, "parentId", 48).toLowerCase();
+    const icon = data.icon == null ? "" : assertNonEmptyString(data.icon, "menu icon", 12);
+    const order = data.order;
+    if (!Number.isInteger(order) || Number(order) < 0 || Number(order) > 10000) {
+      throw new HttpsError("invalid-argument", "Menu order must be an integer between 0 and 10000.");
+    }
+    if (typeof data.enabled !== "boolean") throw new HttpsError("invalid-argument", "Menu enabled must be boolean.");
+    if (!Array.isArray(data.roles) || data.roles.length < 1 || data.roles.some(role => !["admin", "manager", "viewer"].includes(String(role)))) {
+      throw new HttpsError("invalid-argument", "Menu roles must contain supported account roles.");
+    }
+    const roles = [...new Set(data.roles as Array<"admin" | "manager" | "viewer">)];
+    return { id, label, path, parentId, icon, order: Number(order), enabled: data.enabled, roles };
+  });
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  if (byId.size !== entries.length) throw new HttpsError("invalid-argument", "Menu IDs must be unique.");
+  for (const entry of entries) {
+    if (entry.parentId && !byId.has(entry.parentId)) throw new HttpsError("invalid-argument", `Parent menu ${entry.parentId} does not exist.`);
+    const visited = new Set([entry.id]);
+    let parentId = entry.parentId;
+    while (parentId) {
+      if (visited.has(parentId)) throw new HttpsError("invalid-argument", "Menu hierarchy cannot contain a cycle.");
+      visited.add(parentId);
+      parentId = byId.get(parentId)?.parentId ?? null;
+    }
+  }
+  return entries.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+}
+
+export const saveGlobalMenuRegistry = onCall(CALLABLE_OPTIONS, async (request) => {
+  const uid = requestUid(request);
+  if (!isGlobalAdminRequest(request)) throw new HttpsError("permission-denied", "Only the configured Global Admin can change the application menu registry.");
+  const data = inputObject(request.data);
+  const menus = normalizeGlobalMenuRegistry(data.menus);
+  const registryRef = db.doc("system/uiRegistry");
+  try {
+    await db.runTransaction(async (transaction) => {
+      const beforeSnapshot = await transaction.get(registryRef);
+      const before = Array.isArray(beforeSnapshot.data()?.menus) ? beforeSnapshot.data()?.menus : [];
+      transaction.set(registryRef, {
+        menus,
+        updatedBy: uid,
+        updatedAt: FieldValue.serverTimestamp()
+      });
+      const auditRef = db.collection("globalAdminAudit").doc();
+      transaction.create(auditRef, {
+        actorUid: uid,
+        action: "global_menu_registry_updated",
+        before,
+        after: menus,
+        createdAt: FieldValue.serverTimestamp()
+      });
+    });
+    return { success: true, count: menus.length };
+  } catch (error) {
+    throw mapUnexpectedError(error, "saveGlobalMenuRegistry failed");
+  }
+});
+
 export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
   const data = parseRoleRequest(inputObject(request.data));
   const actor = await requireActor(request, data.messId, ["admin", "manager"]);
