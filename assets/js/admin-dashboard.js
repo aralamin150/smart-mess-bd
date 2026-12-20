@@ -17,6 +17,7 @@ let tenantId = null;
 let plans = [];
 
 function showError(message){ state.className = "alert alert-danger"; state.textContent = message; }
+const defaultGlobalMenus = [{"id":"dashboard","label":"Dashboard","path":"dashboard.html","parentId":null,"icon":"🏠","order":10,"roles":["admin","manager","viewer"],"enabled":true},{"id":"members","label":"Members","path":"pages/members/members.html","parentId":null,"icon":"👥","order":20,"roles":["admin","manager","viewer"],"enabled":true},{"id":"meals","label":"Meals","path":"pages/meals/meals.html","parentId":null,"icon":"🍛","order":30,"roles":["admin","manager","viewer"],"enabled":true},{"id":"expenses","label":"Expenses","path":"pages/expenses/expenses.html","parentId":null,"icon":"💰","order":40,"roles":["admin","manager","viewer"],"enabled":true},{"id":"bills","label":"Bills","path":"pages/reports/Bills.html","parentId":null,"icon":"📄","order":50,"roles":["admin","manager","viewer"],"enabled":true},{"id":"reports","label":"Reports","path":"pages/reports/reports.html","parentId":null,"icon":"📊","order":60,"roles":["admin","manager","viewer"],"enabled":true},{"id":"deposits","label":"Deposit","path":"pages/deposits/deposit.html","parentId":null,"icon":"💳","order":70,"roles":["admin","manager","viewer"],"enabled":true},{"id":"bazar-duty","label":"Bazar Duty","path":"pages/bazar-duty/bazar-duty.html","parentId":null,"icon":"🛒","order":80,"roles":["admin","manager","viewer"],"enabled":true},{"id":"menu","label":"Menu","path":"pages/menu/menu.html","parentId":null,"icon":"🍽️","order":90,"roles":["admin","manager","viewer"],"enabled":true},{"id":"users","label":"Users","path":"pages/users/users.html","parentId":null,"icon":"🔐","order":100,"roles":["admin","manager"],"enabled":true},{"id":"settings","label":"Settings","path":"pages/settings/settings.html","parentId":null,"icon":"⚙️","order":110,"roles":["admin","manager"],"enabled":true},{"id":"admin-dashboard","label":"Admin Dashboard","path":"admin-dashboard.html","parentId":null,"icon":"🛠️","order":120,"roles":["admin"],"enabled":true},{"id":"admin-users","label":"Admin Users","path":"admin-users.html","parentId":"admin-dashboard","icon":"👤","order":130,"roles":["admin"],"enabled":true},{"id":"admin-activity","label":"Admin Activity","path":"admin-activity.html","parentId":"admin-dashboard","icon":"🧾","order":140,"roles":["admin"],"enabled":true},{"id":"developer","label":"Developer","path":"developer.html","parentId":null,"icon":"👨‍💻","order":150,"roles":["admin"],"enabled":true}];
 let globalMenus = [];
 let editingGlobalMenuId = null;
 
@@ -136,7 +137,9 @@ async function deleteGlobalMenu(id){
 async function loadGlobalMenus(){
   document.getElementById("globalMenuPanel").hidden = false;
   const snapshot = await getDoc(rootDoc(db, "system", "uiRegistry"));
-  globalMenus = snapshot.exists() && Array.isArray(snapshot.data().menus) ? snapshot.data().menus : [];
+  globalMenus = snapshot.exists() && Array.isArray(snapshot.data().menus)
+    ? snapshot.data().menus
+    : defaultGlobalMenus.map(entry=>({...entry,roles:[...entry.roles]}));
   renderGlobalMenus();
   const form = document.getElementById("globalMenuForm");
   if(!form.dataset.bound){
