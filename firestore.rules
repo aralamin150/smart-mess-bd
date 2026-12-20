@@ -2361,6 +2361,7 @@ service cloud.firestore {
         allow read: if settingId == 'personalExpense'
           && canManageMess(messId);
         allow create, update: if settingId == 'personalExpense'
+          && managerHasActionPermission(messId, 'settings.update')
           && personalExpenseSettingIsAudited(messId);
         allow delete: if false;
       }
@@ -2423,10 +2424,12 @@ service cloud.firestore {
         allow list: if canManageMess(messId)
           || canReadLegacyMemberList(messId)
           || memberHasPermission(messId, 'view_member_directory');
-        allow create: if isManagerMemberCreate(messId, memberId);
+        allow create: if managerHasActionPermission(messId, 'members.create')
+          && isManagerMemberCreate(messId, memberId);
         allow update: if isInvitedMemberAcceptance(messId, memberId)
-          || isManagerMemberBusinessUpdate(messId)
-          || isManagerMemberStateChange(messId, memberId);
+          || managerHasActionPermission(messId, 'members.update')
+            && (isManagerMemberBusinessUpdate(messId)
+              || isManagerMemberStateChange(messId, memberId));
         allow delete: if false;
       }
 
@@ -2439,9 +2442,11 @@ service cloud.firestore {
             && resource.data.status == 'pending'
           );
         allow list: if canManageMess(messId);
-        allow create: if isValidInvitationCreate(messId, email);
+        allow create: if managerHasActionPermission(messId, 'invitations.create')
+          && isValidInvitationCreate(messId, email);
         allow update: if isInvitationAcceptance(messId, email)
-          || isManagerInvitationStateChange(messId, email);
+          || managerHasActionPermission(messId, 'invitations.update')
+            && isManagerInvitationStateChange(messId, email);
         allow delete: if false;
       }
 
