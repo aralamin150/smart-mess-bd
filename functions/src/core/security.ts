@@ -71,6 +71,7 @@ export interface ProfileLike {
   accountType?: string;
   memberId?: string;
   permissions?: unknown;
+  actionPermissions?: unknown;
   subscriptionStatus?: string;
   subscriptionExpiresAt?: { toMillis?: () => number } | Date | string | number | boolean | null;
 }
