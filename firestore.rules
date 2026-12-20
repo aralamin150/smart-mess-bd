@@ -540,21 +540,16 @@ service cloud.firestore {
         );
     }
 
-    function userPermissionPath(messId, uid) {
-      return /databases/$(database)/documents/messes/$(messId)/userPermissions/$(uid);
-    }
-
     function managerHasActionPermission(messId, permission) {
       let actor = profile();
       let activeManager = isActiveMessManager(actor, messId);
-      let permissionPath = userPermissionPath(messId, request.auth.uid);
+      let actionPermissions = actor.get('actionPermissions', null);
       return isGlobalAdmin()
         || (activeManager && (
           actor.role == 'admin'
           || (actor.role == 'manager'
-            && (!exists(permissionPath)
-              || (get(permissionPath).data.permissions is list
-                && get(permissionPath).data.permissions.hasAny([permission]))))
+            && (!actor.keys().hasAny(['actionPermissions'])
+              || (actionPermissions is list && actionPermissions.hasAny([permission]))))
         ));
     }
 
