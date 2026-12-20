@@ -2016,9 +2016,17 @@ service cloud.firestore {
         && settings.currencyVersion == 1;
     }
 
-    // The singleton Global Admin identity is provisioned only by trusted Cloud Functions.
+    // The singleton Global Admin identity is server-only. The menu registry
+    // is readable by verified app users and writable only through its callable.
     match /system/{document} {
-      allow read, write: if false;
+      allow get: if document == 'uiRegistry'
+        && signedIn() && request.auth.token.email_verified == true;
+      allow list, create, update, delete: if false;
+    }
+
+    match /globalAdminAudit/{eventId} {
+      allow read: if isGlobalAdmin();
+      allow create, update, delete: if false;
     }
 
     match /legacyAccountLinks/{email} {
