@@ -416,6 +416,7 @@ service cloud.firestore {
       let singletonPath = /databases/$(database)/documents/system/globalAdmin;
       return signedIn()
         && request.auth.token.email_verified == true
+        && request.auth.token.keys().hasAny(['globalAdmin'])
         && request.auth.token.globalAdmin == true
         && exists(singletonPath)
         && get(singletonPath).data.uid == request.auth.uid;
