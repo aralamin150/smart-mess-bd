@@ -283,7 +283,8 @@ test("an authorized re-close with both adjacent states present fits the local Ru
     await batch.commit();
   }
   for (const [periodMonth, eventId] of [[july, "reopen-july"], [openMonth, "reopen-june"]]) {
-    const batch = writeBatch(manager.db);
+    // The Admin actor must write through the same Firestore instance as the batch.
+    const batch = writeBatch(admin.db);
     stageReopen(batch, path, admin, "Verify adjacent period balance", eventId, 1, periodMonth);
     await batch.commit();
   }
