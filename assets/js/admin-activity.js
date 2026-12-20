@@ -85,12 +85,16 @@ onAuthStateChanged(auth, async(user)=>{
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
     if(!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
     const profile = profileSnapshot.data();
-    if(profile.role !== "admin" || !["active","Active",undefined].includes(profile.status) || !profile.messId){
+    const tokenResult = await user.getIdTokenResult(true);
+    const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if(!globalAdmin && (profile.role !== "admin" || !["active","Active",undefined].includes(profile.status) || !profile.messId)){
       throw new Error("This page is restricted to an active Mess Admin.");
     }
+    const activeMessId = globalAdmin ? (sessionStorage.getItem("globalAdminMessId") || profile.messId) : profile.messId;
+    if(globalAdmin){ sessionStorage.setItem("messId", activeMessId); sessionStorage.setItem("userRole", "admin"); }
 
     const activityQuery = query(
-      tenantCollection(db, profile.messId, "membershipAudit"),
+      tenantCollection(db, activeMessId, "membershipAudit"),
       orderBy("createdAt", "desc"),
       limit(100)
     );
