@@ -2110,14 +2110,13 @@ service cloud.firestore {
             && request.resource.data.updatedBy == request.auth.uid
             && request.resource.data.updatedAt == request.time;
       }
-      // Other settings documents retain the ordinary tenant policy; the
-      // canonical mess_settings document is governed only by its strict rule.
-      match /settings/{settingId} {
-        allow read: if settingId != 'mess_settings'
-          && belongsToMess(messId)
+      // Expense category registry is the only other document in settings.
+      // Keep it explicit so the canonical mess_settings rule is not evaluated
+      // alongside a broad settings wildcard on every configuration write.
+      match /settings/expense_categories {
+        allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'settings');
-        allow create, update, delete: if settingId != 'mess_settings'
-          && canWriteOrdinaryCollection(messId, 'settings');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'settings');
       }
 
       function validAssignedBazarMember(messId, memberId, memberName) {
