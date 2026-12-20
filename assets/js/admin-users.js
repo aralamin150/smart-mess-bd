@@ -134,8 +134,7 @@ function buildManagerPermissionPicker(account, roleSelect, disabled) {
   roleSelect.addEventListener("change", () => {
     for (const input of list.querySelectorAll("input")) {
       input.disabled = disabled || roleSelect.value !== "manager";
-      if (roleSelect.value !== "manager") input.checked = false;
-      else if (!account.managerActionPermissions) input.checked = true;
+      input.checked = roleSelect.value === "manager" && selected.has(input.value);
     }
   });
   return details;
