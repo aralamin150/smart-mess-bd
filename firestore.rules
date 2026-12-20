@@ -2202,42 +2202,63 @@ service cloud.firestore {
       }
 
 
-      match /{collectionName}/{document=**} {
-        // Keep this generic match limited to collections without dedicated
-        // security rules. Overlapping broad matches multiply rule evaluation
-        // and can exhaust Firestore's per-request expression budget.
-        allow read: if collectionName in [
-            'meals', 'menus', 'activities', 'bills',
-            'invoices', 'payments', 'rooms', 'notices', 'reports'
-          ]
-          && belongsToMess(messId)
-          && canReadMessCollection(messId, collectionName);
-        allow create: if collectionName in [
-            'meals', 'menus', 'activities', 'bills',
-            'invoices', 'payments', 'rooms', 'notices', 'reports'
-          ]
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || request.resource.data.get('createdBy', '') == request.auth.uid)
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow update: if collectionName in [
-            'meals', 'menus', 'activities', 'bills',
-            'invoices', 'payments', 'rooms', 'notices', 'reports'
-          ]
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || isAdminOf(messId)
-            || resource.data.get('createdBy', '') == request.auth.uid
-              && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', ''))
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow delete: if collectionName in [
-            'meals', 'menus', 'activities', 'bills',
-            'invoices', 'payments', 'rooms', 'notices', 'reports'
-          ]
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || isAdminOf(messId))
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
+      // Explicit collection matches avoid evaluating a broad wildcard rule
+      // alongside every dedicated financial/settings/month-close rule.
+      match /meals/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'meals');
+        allow create: if canWriteOrdinaryCollection(messId, 'meals')
+          && request.resource.data.get('createdBy', '') == request.auth.uid
+          && accountingPeriodIsOpen(messId, request.resource.data);
+        allow update: if canWriteOrdinaryCollection(messId, 'meals')
+          && (isAdminOf(messId)
+            || (resource.data.get('createdBy', '') == request.auth.uid
+              && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')))
+          && accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data);
+        allow delete: if canWriteOrdinaryCollection(messId, 'meals')
+          && isAdminOf(messId)
+          && accountingPeriodIsOpen(messId, resource.data);
       }
 
+      match /menus/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'menus');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'menus');
+      }
+
+      match /activities/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'activities');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'activities');
+      }
+
+      match /bills/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'bills');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'bills');
+      }
+
+      match /invoices/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'invoices');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'invoices');
+      }
+
+      match /payments/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'payments');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'payments');
+      }
+
+      match /rooms/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'rooms');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'rooms');
+      }
+
+      match /notices/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'notices');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'notices');
+      }
+
+      match /reports/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'reports');
+        allow create, update, delete: if canWriteOrdinaryCollection(messId, 'reports');
+      }
 
       match /expenses/{expenseId} {
         allow read: if belongsToMess(messId)
