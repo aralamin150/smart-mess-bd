@@ -1,5 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { summarizeFundLedger, validateFundDepositLinks } from "./fund-helpers.mjs";
+import { activateGlobalAdmin } from "./backend-client.js";
 import { moneyToCents, sumMoneyInCents } from "./report-helpers.mjs";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
@@ -101,6 +102,22 @@ onAuthStateChanged(auth, async(user)=>{
     const profile = profileSnapshot.data();
     const tokenResult = await user.getIdTokenResult(true);
     const globalAdmin = tokenResult.claims.globalAdmin === true;
+    const activateButton = document.getElementById("activateGlobalAdminBtn");
+    if(globalAdmin){ activateButton.hidden = true; }
+    else {
+      activateButton.addEventListener("click", async()=>{
+        activateButton.disabled = true;
+        try{
+          const result = await activateGlobalAdmin({});
+          await user.getIdToken(true);
+          setText("adminGreeting", result.message || "Global Admin activated. Reloading…");
+          location.reload();
+        }catch(error){
+          activateButton.disabled = false;
+          showError(error.message || "Global Admin activation is not configured for this account.");
+        }
+      });
+    }
     if(!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) throw new Error("This page is restricted to an active Mess Admin.");
     if(globalAdmin){
       const panel = document.getElementById("globalAdminPanel");
