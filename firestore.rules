@@ -2048,27 +2048,33 @@ service cloud.firestore {
           'LK': 'LKR', 'ZA': 'ZAR'
         };
         let symbolByCode = {
-          'BDT': '৳', 'INR': '₹', 'USD': '
+          'BDT': '৳', 'INR': '₹', 'USD': '$', 'GBP': '£',
+          'AED': 'د.إ', 'SAR': '﷼', 'QAR': 'ر.ق', 'KWD': 'د.ك',
+          'OMR': 'ر.ع.', 'BHD': 'د.ب', 'MYR': 'RM', 'SGD': 'S$',
+          'CAD': 'C$', 'AUD': 'A$', 'EUR': '€', 'JPY': '¥',
+          'KRW': '₩', 'TRY': '₺', 'PKR': '₨', 'NPR': 'रू',
+          'LKR': 'Rs', 'ZAR': 'R'
+        };
+        return codeByCountry.get(data.countryCode, '') == data.currencyCode
+          && symbolByCode.get(data.currencyCode, '') == data.currency;
+      }
+
+      function validMessSettings(data) {
         return data.keys().hasOnly([
             'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
-            'currency', 'currencyCode', 'currencyName', 'countryCode', 'language', 'currencyVersion', 'currencyEffectiveAt', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
-            'fundLowAlertEnabled', 'fundLowBalanceLimit', 'notifyBazarDuty', 'notifyBazarExpense',
-            'notifyFundAlerts', 'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+            'currency', 'currencyCode', 'currencyName', 'countryCode', 'language',
+            'currencyVersion', 'currencyEffectiveAt', 'buaSalary', 'bazaarAlertEnabled',
+            'bazaarMonthlyLimit', 'fundLowAlertEnabled', 'fundLowBalanceLimit',
+            'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+            'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
             'updatedBy', 'updatedAt'
           ])
-          && data.messName is string
-          && data.messName.size() >= 2
-          && data.messName.size() <= 120
-          && data.adminName is string
-          && data.adminName.size() <= 120
-          && data.contactNumber is string
-          && data.contactNumber.size() <= 30
-          && data.email is string
-          && data.email.size() <= 254
-          && data.address is string
-          && data.address.size() <= 300
-          && data.logo is string
-          && data.logo.size() <= 1000
+          && data.messName is string && data.messName.size() >= 2 && data.messName.size() <= 120
+          && data.adminName is string && data.adminName.size() <= 120
+          && data.contactNumber is string && data.contactNumber.size() <= 30
+          && data.email is string && data.email.size() <= 254
+          && data.address is string && data.address.size() <= 300
+          && data.logo is string && data.logo.size() <= 1000
           && data.currency in ['৳', '₹', '$', '£', 'د.إ', '﷼', 'ر.ق', 'د.ك', 'ر.ع.', 'د.ب', 'RM', 'S$', 'C$', 'A$', '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
           && (!data.keys().hasAny(['currencyCode']) || (
             data.keys().hasAll(['countryCode', 'currencyName', 'language', 'currencyVersion'])
@@ -2080,17 +2086,11 @@ service cloud.firestore {
             && validCurrencyConfiguration(data)
           ))
           && (!data.keys().hasAny(['currencyEffectiveAt']) || data.currencyEffectiveAt is timestamp)
-          && data.buaSalary is number
-          && data.buaSalary >= 0
-          && data.buaSalary <= 100000000
+          && data.buaSalary is number && data.buaSalary >= 0 && data.buaSalary <= 100000000
           && data.bazaarAlertEnabled is bool
-          && data.bazaarMonthlyLimit is number
-          && data.bazaarMonthlyLimit > 0
-          && data.bazaarMonthlyLimit <= 100000000
+          && data.bazaarMonthlyLimit is number && data.bazaarMonthlyLimit > 0 && data.bazaarMonthlyLimit <= 100000000
           && data.fundLowAlertEnabled is bool
-          && data.fundLowBalanceLimit is number
-          && data.fundLowBalanceLimit >= 0
-          && data.fundLowBalanceLimit <= 100000000
+          && data.fundLowBalanceLimit is number && data.fundLowBalanceLimit >= 0 && data.fundLowBalanceLimit <= 100000000
           && data.notifyBazarDuty is bool
           && data.notifyBazarExpense is bool
           && data.notifyFundAlerts is bool
