@@ -459,7 +459,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return activeProfile() && profile().role == 'admin';
+      return isGlobalAdmin() || activeProfile() && profile().role == 'admin';
     }
 
     function isAdminOf(messId) {
@@ -2018,7 +2018,7 @@ service cloud.firestore {
           )
         );
 
-      allow list: if isAdmin() && resource.data.messId == profile().messId;
+      allow list: if isGlobalAdmin() || isAdmin() && resource.data.messId == profile().messId;
 
       allow create: if isNewManagerSignup(uid)
         || (request.resource.data.get('accountType', '') == 'mess_member' && isInvitedMemberProfileCreate(uid))
