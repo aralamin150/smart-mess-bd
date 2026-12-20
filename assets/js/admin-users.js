@@ -237,6 +237,10 @@ onAuthStateChanged(auth, async user => {
     const profile = profileSnapshot.data();
     const tokenResult = await user.getIdTokenResult(true);
     const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if(globalAdmin){
+      document.querySelectorAll('[id="adminDashboardMenu"]').forEach((item)=>item.classList.remove("d-none"));
+      sessionStorage.setItem("userRole","admin");
+    }
     if (!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) {
       throw new Error("This page is restricted to an active Mess Admin.");
     }
