@@ -102,9 +102,22 @@ onAuthStateChanged(auth, async(user)=>{
       orderBy("createdAt", "desc"),
       limit(100)
     );
-    const snapshot = await getDocs(activityQuery);
+    const permissionAuditQuery = query(
+      tenantCollection(db, activeMessId, "userPermissionAudit"),
+      orderBy("createdAt", "desc"),
+      limit(100)
+    );
+    const [snapshot, permissionSnapshot] = await Promise.all([
+      getDocs(activityQuery), getDocs(permissionAuditQuery)
+    ]);
     if(auth.currentUser?.uid !== user.uid) return;
-    events = snapshot.docs.map((item)=>({ id:item.id, ...item.data() }));
+    events = [
+      ...snapshot.docs.map((item)=>({ id:item.id, ...item.data() })),
+      ...permissionSnapshot.docs.map((item)=>({ id:item.id, recordType:"permission", ...item.data() }))
+    ].sort((a,b)=>{
+      const time = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : 0;
+      return time(b.createdAt) - time(a.createdAt);
+    }).slice(0,100);
     render();
     state.hidden = true;
     content.hidden = false;
