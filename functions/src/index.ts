@@ -260,6 +260,20 @@ export const activateGlobalAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
     throw new HttpsError("permission-denied", "This account is not the configured Global Admin.");
   }
   try {
+    const singletonRef = db.doc("system/globalAdmin");
+    await db.runTransaction(async (transaction) => {
+      const singleton = await transaction.get(singletonRef);
+      if (singleton.exists && singleton.data()?.uid !== uid) {
+        throw new HttpsError("permission-denied", "The single Global Admin identity has already been assigned.");
+      }
+      if (!singleton.exists) {
+        transaction.create(singletonRef, {
+          uid,
+          activatedAt: FieldValue.serverTimestamp(),
+          activatedBy: uid
+        });
+      }
+    });
     const user = await adminAuth.getUser(uid);
     await adminAuth.setCustomUserClaims(uid, { ...(user.customClaims || {}), globalAdmin: true });
     await db.collection("globalAdminAudit").add({
