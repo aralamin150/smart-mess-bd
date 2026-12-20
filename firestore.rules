@@ -321,7 +321,7 @@ service cloud.firestore {
         && (
           (
             resource.data.status == 'reopened'
-            && actor.role == 'admin'
+            && actor.role in ['manager', 'admin']
             && state.version == resource.data.version + 1
             && changed.hasOnly([
               'version', 'status', 'closedBy', 'closedByName', 'members',
