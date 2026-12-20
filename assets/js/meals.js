@@ -469,6 +469,9 @@ if(mealForm){
         (editingMealOriginalData.memberId
           ? mealEntry.memberId === editingMealOriginalData.memberId
           : mealEntry.member === String(editingMealOriginalData.member ?? '').trim());
+      if(wasEditing && !keepingMemberAndDate && userRole !== 'admin'){
+        throw new Error('Managers may correct their own meal quantities, but changing the member or date requires Admin review.');
+      }
       const targetId = keepingMemberAndDate
         ? editingMealId
         : mealRecordId(mealEntry.memberId, mealEntry.date, mealEntry.member);
