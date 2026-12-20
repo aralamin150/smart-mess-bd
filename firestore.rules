@@ -413,9 +413,12 @@ service cloud.firestore {
     }
 
     function isGlobalAdmin() {
+      let singletonPath = /databases/$(database)/documents/system/globalAdmin;
       return signedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.globalAdmin == true;
+        && request.auth.token.globalAdmin == true
+        && exists(singletonPath)
+        && get(singletonPath).data.uid == request.auth.uid;
     }
 
     function belongsToMess(messId) {
@@ -1998,6 +2001,11 @@ service cloud.firestore {
         && settings.currencyName.size() <= 80
         && settings.language in ['bn', 'en']
         && settings.currencyVersion == 1;
+    }
+
+    // The singleton Global Admin identity is provisioned only by trusted Cloud Functions.
+    match /system/{document} {
+      allow read, write: if false;
     }
 
     match /legacyAccountLinks/{email} {
