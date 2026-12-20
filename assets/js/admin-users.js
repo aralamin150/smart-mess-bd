@@ -1,8 +1,8 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, limit, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { doc, getDoc } from "../../firebase/tenant-data.js";
-import { manageRole, setUserStatus, newRequestKey } from "./backend-client.js";
+import { doc, getDoc, tenantCollection } from "../../firebase/tenant-data.js";
+import { manageRole, setUserStatus, setUserActionPermissions, newRequestKey } from "./backend-client.js";
 
 const state = document.getElementById("usersState");
 const contentPanel = document.getElementById("usersContent");
@@ -22,6 +22,16 @@ const permissionOptions = [
   ["view_reports", "View reports"],
   ["view_member_directory", "View member directory"]
 ];
+const managerActionOptions = ["meals.create","meals.update","meals.delete","menus.create","menus.update","menus.delete","activities.create","activities.update","activities.delete","bills.create","bills.update","bills.delete","invoices.create","invoices.update","invoices.delete","payments.create","payments.update","payments.delete","rooms.create","rooms.update","rooms.delete","notices.create","notices.update","notices.delete","reports.create","reports.update","reports.delete","settings.create","settings.update","settings.delete","bazarDutySchedules.create","bazarDutySchedules.update","expenses.create","expenses.update","personalExpenses.create","personalExpenses.update","deposits.create","fundTransactions.create","fundReconciliations.create","fundDeposits.create"];
+function sortedManagerActions(value) {
+  return Array.isArray(value) ? [...new Set(value.filter(item => managerActionOptions.includes(item)))].sort() : [];
+}
+function managerActionLabel(value) {
+  const [collection, action] = value.split(".");
+  const resource = collection.replace(/([A-Z])/g, " $1").replace(/^./, char => char.toUpperCase());
+  const verb = action === "create" ? "Add" : action === "update" ? "Edit" : "Delete";
+  return `${resource} · ${verb}`;
+}
 let accounts = [];
 let page = 1;
 let messId = "";
@@ -93,6 +103,43 @@ function buildPermissionPicker(account, roleSelect, disabled) {
   });
   return details;
 }
+function buildManagerPermissionPicker(account, roleSelect, disabled) {
+  const details = document.createElement("details");
+  details.className = "user-permissions";
+  const summary = document.createElement("summary");
+  summary.textContent = "Manager Add / Edit / Delete permissions";
+  details.append(summary);
+  const list = document.createElement("div");
+  list.className = "user-permission-list";
+  const selected = new Set(sortedManagerActions(account.managerActionPermissions ?? managerActionOptions));
+  for (const key of managerActionOptions) {
+    const wrapper = document.createElement("label");
+    wrapper.className = "user-permission-option";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = key;
+    input.checked = selected.has(key);
+    input.disabled = disabled || roleSelect.value !== "manager";
+    input.dataset.actionPermission = key;
+    const text = document.createElement("span");
+    text.textContent = managerActionLabel(key);
+    wrapper.append(input, text);
+    list.append(wrapper);
+  }
+  details.append(list);
+  const hint = document.createElement("small");
+  hint.className = "text-muted";
+  hint.textContent = "New Manager accounts keep the current default access unless you uncheck an action. Changes are enforced by Firestore Rules.";
+  details.append(hint);
+  roleSelect.addEventListener("change", () => {
+    for (const input of list.querySelectorAll("input")) {
+      input.disabled = disabled || roleSelect.value !== "manager";
+      if (roleSelect.value !== "manager") input.checked = false;
+      else if (!account.managerActionPermissions) input.checked = true;
+    }
+  });
+  return details;
+}
 function buildManagementCell(account) {
   const cell = document.createElement("td");
   const wrapper = document.createElement("div");
@@ -124,6 +171,7 @@ function buildManagementCell(account) {
   roleSelect.disabled = locked || !supportedAccount || !originalRole || originalStatus === "disabled";
   statusSelect.disabled = locked;
   const permissions = buildPermissionPicker(account, roleSelect, locked || !supportedAccount);
+  const managerPermissions = buildManagerPermissionPicker(account, roleSelect, locked || !supportedAccount);
   const save = document.createElement("button");
   save.type = "button";
   save.className = "btn btn-success btn-sm";
@@ -144,6 +192,12 @@ function buildManagementCell(account) {
         : [];
       const roleChanged = nextRole && (nextRole !== account.role
         || JSON.stringify(sortedPermissions(account.permissions)) !== JSON.stringify([...nextPermissions].sort()));
+      const nextManagerPermissions = nextRole === "manager"
+        ? [...managerPermissions.querySelectorAll('input[data-action-permission]:checked')].map(input => input.dataset.actionPermission).sort()
+        : [];
+      const currentManagerPermissions = sortedManagerActions(account.managerActionPermissions ?? managerActionOptions);
+      const managerPermissionsChanged = nextRole === "manager"
+        && JSON.stringify(currentManagerPermissions) !== JSON.stringify(nextManagerPermissions);
       const nextStatus = statusSelect.value;
       if (roleChanged) {
         await manageRole({
@@ -152,6 +206,14 @@ function buildManagementCell(account) {
           role: nextRole,
           permissions: nextPermissions,
           idempotencyKey: newRequestKey("admin-role")
+        });
+      }
+      if (managerPermissionsChanged) {
+        await setUserActionPermissions({
+          messId,
+          targetUid: account.id,
+          permissions: nextManagerPermissions,
+          idempotencyKey: newRequestKey("manager-permissions")
         });
       }
       if (nextStatus !== originalStatus) {
@@ -173,7 +235,7 @@ function buildManagementCell(account) {
       statusSelect.disabled = locked;
     }
   });
-  wrapper.append(roleSelect, statusSelect, permissions, save, note);
+  wrapper.append(roleSelect, statusSelect, permissions, managerPermissions, save, note);
   cell.append(wrapper);
   return cell;
 }
@@ -213,9 +275,17 @@ function render() {
   next.disabled = page >= pages;
 }
 async function loadAccounts() {
-  const snapshot = await getDocs(query(collection(db, "users"), where("messId", "==", messId), limit(fetchLimit)));
+  const [snapshot, permissionSnapshot] = await Promise.all([
+    getDocs(query(collection(db, "users"), where("messId", "==", messId), limit(fetchLimit))),
+    getDocs(tenantCollection(db, messId, "userPermissions"))
+  ]);
   if (auth.currentUser?.uid !== currentUid) return;
-  accounts = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
+  const actionPermissionsByUid = new Map(permissionSnapshot.docs.map(item => [item.id, sortedManagerActions(item.data().permissions)]));
+  accounts = snapshot.docs.map(item => ({
+    id: item.id,
+    ...item.data(),
+    managerActionPermissions: actionPermissionsByUid.has(item.id) ? actionPermissionsByUid.get(item.id) : null
+  }));
   accounts.sort((a, b) => String(a.username || a.email || "").localeCompare(String(b.username || b.email || "")));
   render();
   limitNote.textContent = accounts.length === fetchLimit
