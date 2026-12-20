@@ -2298,12 +2298,13 @@ service cloud.firestore {
       match /expenses/{expenseId} {
         allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'expenses');
-        allow create: if canManageMess(messId)
+        allow create: if managerHasActionPermission(messId, 'expenses.create')
           && accountingPeriodIsOpen(messId, request.resource.data)
           && (isLegacyExpenseRecord(request.resource.data)
             || (request.resource.data.expenseType == 'fixed'
               && createFixedExpenseIsAudited(messId, expenseId, request.resource.data)));
-        allow update: if accountingPeriodIsOpen(messId, resource.data)
+        allow update: if managerHasActionPermission(messId, 'expenses.update')
+          && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && (request.resource.data.get('fundPaymentStatus', 'unpaid') == 'paid'
             ? (isLegacyExpenseRecord(resource.data)
@@ -2344,10 +2345,12 @@ service cloud.firestore {
 
       match /personalExpenses/{expenseId} {
         allow read: if canManageMess(messId);
-        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
+        allow create: if managerHasActionPermission(messId, 'personalExpenses.create')
+          && accountingPeriodIsOpen(messId, request.resource.data)
           && (createPersonalExpenseIsAudited(messId, expenseId, request.resource.data)
             || restorePersonalExpenseIsAudited(messId, expenseId, request.resource.data));
-        allow update: if accountingPeriodIsOpen(messId, resource.data)
+        allow update: if managerHasActionPermission(messId, 'personalExpenses.update')
+          && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
           && (updatePersonalExpenseIsAudited(messId, expenseId)
             || updatePersonalExpenseForFund(messId, expenseId));
@@ -2471,7 +2474,8 @@ service cloud.firestore {
 
       match /fundTransactions/{transactionId} {
         allow read: if canManageMess(messId);
-        allow create: if createFundTransactionIsAudited(
+        allow create: if managerHasActionPermission(messId, 'fundTransactions.create')
+          && createFundTransactionIsAudited(
           messId,
           transactionId,
           request.resource.data
@@ -2481,7 +2485,8 @@ service cloud.firestore {
 
       match /fundReconciliations/{reconciliationId} {
         allow read: if canManageMess(messId);
-        allow create: if createFundReconciliationIsAudited(
+        allow create: if managerHasActionPermission(messId, 'fundReconciliations.create')
+          && createFundReconciliationIsAudited(
           messId,
           reconciliationId,
           request.resource.data
@@ -2492,7 +2497,9 @@ service cloud.firestore {
       match /deposits/{depositId} {
         allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'deposits');
-        allow create: if createFundDepositIsAudited(
+        allow create: if managerHasActionPermission(messId, 'deposits.create')
+          && managerHasActionPermission(messId, 'fundDeposits.create')
+          && createFundDepositIsAudited(
           messId,
           depositId,
           request.resource.data
