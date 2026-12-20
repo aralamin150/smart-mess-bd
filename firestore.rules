@@ -412,14 +412,21 @@ service cloud.firestore {
         );
     }
 
+    function isGlobalAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.globalAdmin == true;
+    }
+
     function belongsToMess(messId) {
-      return activeProfile() && profile().messId == messId;
+      return activeProfile() && (isGlobalAdmin() || profile().messId == messId);
     }
 
     function canManageMess(messId) {
-      return signedIn()
-        && request.auth.token.email_verified == true
-        && isActiveMessManager(profile(), messId);
+      return isGlobalAdmin()
+        || signedIn()
+          && request.auth.token.email_verified == true
+          && isActiveMessManager(profile(), messId);
     }
 
     function isActiveMessManager(actor, messId) {
@@ -457,11 +464,12 @@ service cloud.firestore {
 
     function isAdminOf(messId) {
       let actor = profile();
-      return signedIn()
-        && request.auth.token.email_verified == true
-        && actor is map
-        && actor.role == 'admin'
-        && isActiveMessManager(actor, messId);
+      return isGlobalAdmin()
+        || signedIn()
+          && request.auth.token.email_verified == true
+          && actor is map
+          && actor.role == 'admin'
+          && isActiveMessManager(actor, messId);
     }
 
     function invitationPath(messId, email) {
