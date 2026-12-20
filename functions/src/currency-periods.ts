@@ -3,6 +3,8 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 
 const db = () => getFirestore();
 const OPTIONS = { enforceAppCheck: process.env.ENFORCE_APP_CHECK === "true" };
+// Keep the Global Admin identity consistent with the main callable backend.
+const GLOBAL_ADMIN_UID = process.env.GLOBAL_ADMIN_UID || "PGtTb4jI9sSSLKiDjavxijlU5ft2";
 const CURRENCIES: Record<string,{countryCode:string;symbol:string}> = {
   BDT:{countryCode:"BD",symbol:"৳"},INR:{countryCode:"IN",symbol:"₹"},USD:{countryCode:"US",symbol:"$"},
   GBP:{countryCode:"GB",symbol:"£"},AED:{countryCode:"AE",symbol:"د.إ"},SAR:{countryCode:"SA",symbol:"﷼"},
@@ -38,7 +40,7 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
   const uid = request.auth.uid;
   const [profileSnap, messSnap] = await Promise.all([db().doc(`users/${uid}`).get(),db().doc(`messes/${messId}`).get()]);
   const p = profileSnap.data(), m = messSnap.data();
-  const globalAdmin = process.env.GLOBAL_ADMIN_UID === uid && request.auth.token.globalAdmin === true;
+  const globalAdmin = GLOBAL_ADMIN_UID === uid && request.auth.token.globalAdmin === true;
   const expiry = p?.subscriptionExpiresAt && typeof p.subscriptionExpiresAt.toMillis === "function"
     ? p.subscriptionExpiresAt.toMillis()
     : typeof p?.subscriptionExpiresAt === "number" ? p.subscriptionExpiresAt : null;
