@@ -13,6 +13,12 @@
     <section class="admin-hero"><div class="d-flex flex-wrap justify-content-between gap-3 align-items-start"><div><p class="mb-2 opacity-75">Operations overview</p><h1 class="h2 mb-2">Admin Dashboard</h1><p id="adminGreeting" class="mb-0">Loading verified tenant data…</p></div><div class="d-flex gap-2 flex-wrap"><a href="subscription.html" class="btn btn-light">Subscription</a><a href="dashboard.html" class="btn btn-outline-light">Main dashboard</a></div></div></section>
     <div id="adminState" class="alert alert-info" role="status">Verifying administrator access…</div>
     <section id="adminContent" hidden>
+      <section id="globalAdminPanel" class="admin-panel mb-4" hidden>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div><h2 class="h5 mb-1">Global Admin · Mess access</h2><p class="small text-muted mb-0">Choose a Mess ID to manage that tenant using your verified Global Admin identity. Your actions remain attributable to your own account.</p></div>
+          <div style="min-width:min(100%,360px)"><label class="form-label" for="globalMessSelect">Active Mess</label><select id="globalMessSelect" class="form-select"><option value="">Loading Mess list…</option></select><small id="globalMessStatus" class="text-muted"></small></div>
+        </div>
+      </section>
       <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Active members</small><div id="metricMembers" class="metric-value">—</div><small>Member directory</small></div></div>
         <div class="col-6 col-xl-3"><div class="metric-card"><small>Meals this month</small><div id="metricMeals" class="metric-value">—</div><small>Current accounting month</small></div></div>
