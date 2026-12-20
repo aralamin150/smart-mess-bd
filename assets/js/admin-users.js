@@ -170,7 +170,7 @@ function buildManagementCell(account) {
   roleSelect.disabled = locked || !supportedAccount || !originalRole || originalStatus === "disabled";
   statusSelect.disabled = locked;
   const permissions = buildPermissionPicker(account, roleSelect, locked || !supportedAccount);
-  const managerPermissions = buildManagerPermissionPicker(account, roleSelect, locked || !supportedAccount);
+  const managerPermissions = buildManagerPermissionPicker(account, roleSelect, locked);
   const save = document.createElement("button");
   save.type = "button";
   save.className = "btn btn-success btn-sm";
