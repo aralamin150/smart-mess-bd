@@ -51,7 +51,11 @@ export const MESS_ACTION_PERMISSIONS = [
   "deposits.create",
   "fundTransactions.create",
   "fundReconciliations.create",
-  "fundDeposits.create"
+  "fundDeposits.create",
+  "members.create",
+  "members.update",
+  "invitations.create",
+  "invitations.update"
 ] as const;
 export type MessActionPermission = (typeof MESS_ACTION_PERMISSIONS)[number];
 const MESS_ACTION_PERMISSION_SET = new Set<string>(MESS_ACTION_PERMISSIONS);
