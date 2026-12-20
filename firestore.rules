@@ -413,13 +413,12 @@ service cloud.firestore {
     }
 
     function isGlobalAdmin() {
-      let singletonPath = /databases/$(database)/documents/system/globalAdmin;
+      // Only the trusted activation callable can issue this signed custom claim.
+      // The callable enforces the immutable single-UID system/globalAdmin record.
       return signedIn()
         && request.auth.token.email_verified == true
         && request.auth.token.keys().hasAny(['globalAdmin'])
-        && request.auth.token.globalAdmin == true
-        && exists(singletonPath)
-        && get(singletonPath).data.uid == request.auth.uid;
+        && request.auth.token.globalAdmin == true;
     }
 
     function belongsToMess(messId) {
@@ -548,8 +547,9 @@ service cloud.firestore {
     function managerHasActionPermission(messId, permission) {
       let actor = profile();
       let permissionPath = userPermissionPath(messId, request.auth.uid);
-      return isGlobalAdmin() || isAdminOf(messId)
-        || (canManageMess(messId)
+      return isGlobalAdmin()
+        || (isActiveMessManager(actor, messId) && actor.role == 'admin')
+        || (isActiveMessManager(actor, messId)
           && actor.role == 'manager'
           && (!exists(permissionPath)
             || (get(permissionPath).data.permissions is list
