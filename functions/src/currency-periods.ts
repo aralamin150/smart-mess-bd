@@ -38,18 +38,19 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
   const uid = request.auth.uid;
   const [profileSnap, messSnap] = await Promise.all([db().doc(`users/${uid}`).get(),db().doc(`messes/${messId}`).get()]);
   const p = profileSnap.data(), m = messSnap.data();
+  const globalAdmin = process.env.GLOBAL_ADMIN_UID === uid && request.auth.token.globalAdmin === true;
   const expiry = p?.subscriptionExpiresAt && typeof p.subscriptionExpiresAt.toMillis === "function"
     ? p.subscriptionExpiresAt.toMillis()
     : typeof p?.subscriptionExpiresAt === "number" ? p.subscriptionExpiresAt : null;
   const subscriptionValid = p?.subscriptionStatus === undefined ||
     ["active","trial","paid"].includes(String(p.subscriptionStatus));
-  if (!p || !m || typeof m.ownerUid !== "string" || p.messId !== messId ||
+  if (!p || !m || typeof m.ownerUid !== "string" || (!globalAdmin && p.messId !== messId) ||
       !["active","Active"].includes(String(p.status ?? "active")) ||
       !subscriptionValid || (expiry !== null && expiry < Date.now()) ||
-      p.role !== "admin") {
-    throw new HttpsError("permission-denied","Only an active Mess Admin may manage currency periods.");
+      (!globalAdmin && p.role !== "admin")) {
+    throw new HttpsError("permission-denied","Only an active Mess Admin or the configured Global Admin may manage currency periods.");
   }
-  return {uid,messId,role:String(p.role),name:String(p.username ?? p.name ?? "Manager")};
+  return {uid,messId,role:globalAdmin ? "admin" : String(p.role),name:String(p.username ?? p.name ?? "Global Admin")};
 }
 function currencyData(data: Record<string, unknown>) {
   const currencyCode = data.currencyCode;
