@@ -343,7 +343,7 @@ async function assertOrdinarySourceLocks({ path, manager, legacy }) {
   const openMeal = doc(db, `${path}/meals/open`);
   const closedMeal = doc(db, `${path}/meals/seeded`);
   const batch = writeBatch(db);
-  batch.set(openMeal, { date: `${openMonth}-01`, total: 1 });
+  batch.set(openMeal, { date: `${openMonth}-01`, total: 1, createdBy: manager.uid });
   batch.update(closedMeal, { total: 2 });
   await assertFails(batch.commit());
   await assertFails(runTransaction(db, async (transaction) => {
@@ -351,7 +351,7 @@ async function assertOrdinarySourceLocks({ path, manager, legacy }) {
     transaction.update(closedMeal, { total: 2 });
   }));
   assert.equal((await getDocFromServer(openMeal)).exists(), false);
-  await setDoc(openMeal, { date: `${openMonth}-01`, total: 1 });
+  await setDoc(openMeal, { date: `${openMonth}-01`, total: 1, createdBy: manager.uid });
   await setDoc(doc(db, `${path}/expenses/open`), { date: `${openMonth}-01`, category: "Bazaar", amount: 10 });
 }
 
