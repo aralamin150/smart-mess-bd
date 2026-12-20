@@ -1,6 +1,7 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { doc, getDoc, getDocs, limit, orderBy, query, tenantCollection } from "../../firebase/tenant-data.js";
+import { collection as rootCollection } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const state = document.getElementById("activityState");
 const content = document.getElementById("activityContent");
@@ -107,13 +108,17 @@ onAuthStateChanged(auth, async(user)=>{
       orderBy("createdAt", "desc"),
       limit(100)
     );
-    const [snapshot, permissionSnapshot] = await Promise.all([
-      getDocs(activityQuery), getDocs(permissionAuditQuery)
+    const globalAuditPromise = globalAdmin
+      ? getDocs(query(rootCollection(db, "globalAdminAudit"), orderBy("createdAt", "desc"), limit(100)))
+      : Promise.resolve({ docs: [] });
+    const [snapshot, permissionSnapshot, globalAuditSnapshot] = await Promise.all([
+      getDocs(activityQuery), getDocs(permissionAuditQuery), globalAuditPromise
     ]);
     if(auth.currentUser?.uid !== user.uid) return;
     events = [
       ...snapshot.docs.map((item)=>({ id:item.id, ...item.data() })),
-      ...permissionSnapshot.docs.map((item)=>({ id:item.id, recordType:"permission", ...item.data() }))
+      ...permissionSnapshot.docs.map((item)=>({ id:item.id, recordType:"permission", ...item.data() })),
+      ...globalAuditSnapshot.docs.map((item)=>({ id:item.id, recordType:"global_admin", ...item.data() }))
     ].sort((a,b)=>{
       const time = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : 0;
       return time(b.createdAt) - time(a.createdAt);
