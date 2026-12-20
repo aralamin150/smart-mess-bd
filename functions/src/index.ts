@@ -82,18 +82,31 @@ function asProfile(snapshot: DocumentSnapshot, uid: string): ProfileLike & { uid
   return { uid, ...(snapshot.data() as ProfileLike) };
 }
 
+function isGlobalAdminRequest(request: CallableRequest<unknown>): boolean {
+  const configuredUid = process.env.GLOBAL_ADMIN_UID;
+  return typeof configuredUid === "string"
+    && configuredUid.length > 0
+    && request.auth?.uid === configuredUid
+    && request.auth.token.globalAdmin === true
+    && request.auth.token.email_verified === true;
+}
+
 function actorFromSnapshot(
   snapshot: DocumentSnapshot,
   uid: string,
   messId: string,
-  allowedRoles: Role[]
+  allowedRoles: Role[],
+  globalAdmin = false
 ): ProfileLike & { uid: string; messId: string; role: Role } {
   const profile = asProfile(snapshot, uid);
-  if (profile.messId !== messId || !isActiveMembership(profile) ||
-      !isRole(profile.role) || !allowedRoles.includes(profile.role)) {
+  if ((!globalAdmin && profile.messId !== messId) || !isActiveMembership(profile) ||
+      (!globalAdmin && (!isRole(profile.role) || !allowedRoles.includes(profile.role)))) {
     throw new HttpsError("permission-denied", "The authenticated account is no longer authorized for this Mess.");
   }
-  return { ...profile, messId, role: profile.role };
+  if (globalAdmin && !allowedRoles.includes("admin")) {
+    throw new HttpsError("permission-denied", "Global Admin access is not permitted for this operation.");
+  }
+  return { ...profile, messId, role: globalAdmin ? "admin" : profile.role as Role };
 }
 
 async function requireActor(
@@ -116,10 +129,13 @@ async function requireActor(
   if (!messSnapshot.exists || typeof messSnapshot.data()?.ownerUid !== "string") {
     throw new HttpsError("permission-denied", "The requested Mess does not exist or has no owner.");
   }
-  if (profile.messId !== messId || !isActiveMembership(profile) || !isRole(profile.role) || !allowedRoles.includes(profile.role)) {
+  const globalAdmin = isGlobalAdminRequest(request);
+  if ((!globalAdmin && profile.messId !== messId) || !isActiveMembership(profile) ||
+      (!globalAdmin && (!isRole(profile.role) || !allowedRoles.includes(profile.role))) ||
+      (globalAdmin && !allowedRoles.includes("admin"))) {
     throw new HttpsError("permission-denied", "The authenticated account is not authorized for this Mess.");
   }
-  return { ...profile, messId, role: profile.role };
+  return { ...profile, messId, role: globalAdmin ? "admin" : profile.role as Role, globalAdmin };
 }
 
 function hashValue(value: unknown): string {
@@ -235,6 +251,28 @@ function roleAuditData(
   };
 }
 
+// Only the UID configured in the trusted Functions environment can activate the
+// single Global Admin custom claim. Client profile fields are never sufficient.
+export const activateGlobalAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
+  const uid = requestUid(request);
+  const configuredUid = process.env.GLOBAL_ADMIN_UID;
+  if (!configuredUid || uid !== configuredUid) {
+    throw new HttpsError("permission-denied", "This account is not the configured Global Admin.");
+  }
+  try {
+    const user = await adminAuth.getUser(uid);
+    await adminAuth.setCustomUserClaims(uid, { ...(user.customClaims || {}), globalAdmin: true });
+    await db.collection("globalAdminAudit").add({
+      actorUid: uid,
+      action: "global_admin_claim_activated",
+      createdAt: FieldValue.serverTimestamp()
+    });
+    return { success: true, message: "Global Admin access activated. Refresh your ID token or sign in again." };
+  } catch (error) {
+    throw mapUnexpectedError(error, "activateGlobalAdmin failed");
+  }
+});
+
 export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
   const data = parseRoleRequest(inputObject(request.data));
   const actor = await requireActor(request, data.messId, ["admin", "manager"]);
@@ -251,7 +289,7 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"]);
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request));
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) {
@@ -343,7 +381,7 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"]);
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request));
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
@@ -436,7 +474,7 @@ export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => 
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin"]);
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin"], isGlobalAdminRequest(request));
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
@@ -671,7 +709,7 @@ export const dryRunRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, actor.messId, ["admin", "manager"]);
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, actor.messId, ["admin", "manager"], isGlobalAdminRequest(request));
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another recovery.");
@@ -754,7 +792,7 @@ export const executeRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentApprover = actorFromSnapshot(approverSnapshot, actor.uid, actor.messId, ["admin"]);
+      const currentApprover = actorFromSnapshot(approverSnapshot, actor.uid, actor.messId, ["admin"], isGlobalAdminRequest(request));
       const currentInitiator = asProfile(initiatorSnapshot, initiatorUid);
       try {
         validateRecoveryApproval(currentInitiator, currentApprover, actor.messId);
