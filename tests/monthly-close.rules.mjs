@@ -278,8 +278,8 @@ test("an authorized re-close with both adjacent states present fits the local Ru
   for (const [periodMonth, eventId, predecessor] of [
     [openMonth, "close-june", "close-may"], [july, "close-july", "close-june"]
   ]) {
-    const batch = writeBatch(manager.db);
-    stageClose(batch, path, manager, 1, eventId, periodMonth, predecessor);
+    const batch = writeBatch(admin.db);
+    stageClose(batch, path, admin, 1, eventId, periodMonth, predecessor);
     await batch.commit();
   }
   for (const [periodMonth, eventId] of [[july, "reopen-july"], [openMonth, "reopen-june"]]) {
@@ -287,8 +287,8 @@ test("an authorized re-close with both adjacent states present fits the local Ru
     stageReopen(batch, path, admin, "Verify adjacent period balance", eventId, 1, periodMonth);
     await batch.commit();
   }
-  const reclose = writeBatch(manager.db);
-  stageClose(reclose, path, manager, 2, "reclose-june", openMonth, "close-may");
+  const reclose = writeBatch(admin.db);
+  stageClose(reclose, path, admin, 2, "reclose-june", openMonth, "close-may");
   await reclose.commit();
   const june = (await getDocFromServer(doc(manager.db, `${path}/monthlyCloses/${openMonth}`))).data();
   const later = (await getDocFromServer(doc(manager.db, `${path}/monthlyCloses/${july}`))).data();
