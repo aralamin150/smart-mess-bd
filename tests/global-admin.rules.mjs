@@ -21,6 +21,8 @@ async function setup(){
     const db = context.firestore();
     await Promise.all([
       setDoc(doc(db, "system/globalAdmin"), { uid:"global-admin", activatedBy:"global-admin" }),
+      setDoc(doc(db, "system/uiRegistry"), { menus:[{id:"custom",label:"Custom",path:"custom.html",enabled:true,roles:["admin"]}] }),
+      setDoc(doc(db, "globalAdminAudit/menu-event"), { actorUid:"global-admin", action:"global_menu_registry_updated" }),
       setDoc(doc(db, "users/global-admin"), { messId:ownerMess, role:"manager", status:"active" }),
       setDoc(doc(db, "users/other-admin"), { messId:ownerMess, role:"admin", status:"active" }),
       setDoc(doc(db, "users/target-user"), { messId:targetMess, role:"manager", status:"active" }),
@@ -45,6 +47,12 @@ test("the single configured Global Admin can read another Mess and its users", a
   const users = await getDocsFromServer(query(collection(s.globalAdmin, "users"), where("messId", "==", s.targetMess)));
   assert.equal(users.size, 1);
   await assertFails(getDocFromServer(doc(s.globalAdmin, "system/globalAdmin")));
+  assert.equal((await getDocFromServer(doc(s.globalAdmin, "system/uiRegistry"))).exists(), true);
+  assert.equal((await getDocFromServer(doc(s.globalAdmin, "globalAdminAudit/menu-event"))).exists(), true);
+  assert.equal((await getDocFromServer(doc(s.ordinaryAdmin, "system/uiRegistry"))).exists(), true);
+  await assertFails(getDocFromServer(doc(s.ordinaryAdmin, "globalAdminAudit/menu-event")));
+  await assertFails(setDoc(doc(s.globalAdmin, "system/uiRegistry"), { menus:[] }));
+  await assertFails(setDoc(doc(s.ordinaryAdmin, "system/uiRegistry"), { menus:[] }));
 });
 
 test("an ordinary Mess Admin cannot access another tenant without the trusted Global Admin claim", async()=>{
