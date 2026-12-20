@@ -235,10 +235,13 @@ onAuthStateChanged(auth, async user => {
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
     if (!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
     const profile = profileSnapshot.data();
-    if (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId) {
+    const tokenResult = await user.getIdTokenResult(true);
+    const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if (!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) {
       throw new Error("This page is restricted to an active Mess Admin.");
     }
-    messId = profile.messId;
+    messId = globalAdmin ? (sessionStorage.getItem("globalAdminMessId") || profile.messId) : profile.messId;
+    if (globalAdmin) { sessionStorage.setItem("messId", messId); sessionStorage.setItem("userRole", "admin"); }
     await loadAccounts();
     if (auth.currentUser?.uid !== user.uid) return;
     state.hidden = true;
