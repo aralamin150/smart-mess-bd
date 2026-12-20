@@ -2,7 +2,7 @@ import { auth, db } from "../../firebase/firebase-config.js";
 import { summarizeFundLedger, validateFundDepositLinks } from "./fund-helpers.mjs";
 import { moneyToCents, sumMoneyInCents } from "./report-helpers.mjs";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
 
 const state = document.getElementById("adminState");
 const content = document.getElementById("adminContent");
@@ -99,8 +99,39 @@ onAuthStateChanged(auth, async(user)=>{
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
     if(!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
     const profile = profileSnapshot.data();
-    if(profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId) throw new Error("This page is restricted to an active Mess Admin.");
-    adminUser = user; tenantId = profile.messId;
+    const tokenResult = await user.getIdTokenResult(true);
+    const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if(!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) throw new Error("This page is restricted to an active Mess Admin.");
+    if(globalAdmin){
+      const panel = document.getElementById("globalAdminPanel");
+      const selector = document.getElementById("globalMessSelect");
+      const status = document.getElementById("globalMessStatus");
+      panel.hidden = false;
+      const messSnapshot = await getDocs(collection(db, "messes"));
+      const messes = messSnapshot.docs.map((item)=>({id:item.id,...item.data()}))
+        .sort((a,b)=>String(a.messName||a.name||a.id).localeCompare(String(b.messName||b.name||b.id)));
+      if(!messes.length) throw new Error("No Mess records are available to this Global Admin.");
+      const selectedId = sessionStorage.getItem("globalAdminMessId") || profile.messId || messes[0].id;
+      selector.replaceChildren(...messes.map((mess)=>{
+        const option = document.createElement("option");
+        option.value = mess.id;
+        option.textContent = `${mess.messName||mess.name||"Unnamed Mess"} · ${mess.id}`;
+        return option;
+      }));
+      selector.value = messes.some((item)=>item.id===selectedId) ? selectedId : messes[0].id;
+      sessionStorage.setItem("globalAdminMessId",selector.value);
+      sessionStorage.setItem("messId",selector.value);
+      sessionStorage.setItem("userRole","admin");
+      status.textContent = `${messes.length} Mess account(s) available. Changes are recorded under your Global Admin UID.`;
+      selector.addEventListener("change",()=>{
+        sessionStorage.setItem("globalAdminMessId",selector.value);
+        sessionStorage.setItem("messId",selector.value);
+        sessionStorage.setItem("userRole","admin");
+        location.reload();
+      });
+    }
+    adminUser = user;
+    tenantId = globalAdmin ? sessionStorage.getItem("globalAdminMessId") : profile.messId;
     const [members, meals, expenses, funds, deposits, audits, paymentRecords] = await Promise.all([readCollection("members"),readCollection("meals"),readCollection("expenses"),readCollection("fundTransactions"),readCollection("deposits"),readCollection("membershipAudit"),readCollection("subscriptionPayments")]);
     const rows = [["Members",members,(value)=>value.filter((item)=>!item.status||!["inactive","disabled"].includes(String(item.status).toLowerCase())).length],["Meals this month",meals,(value)=>value.filter((item)=>String(item.date||"").startsWith(month)).length],["Active expenses",expenses,(value)=>value.filter((item)=>String(item.status||"active").toLowerCase()!=="void").length],["Fund transactions",funds,(value)=>value.length],["Deposits",deposits,(value)=>value.length]];
     const financialAlert = document.getElementById("financialIntegrityAlert");
