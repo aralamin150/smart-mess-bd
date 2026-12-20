@@ -487,6 +487,11 @@ export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request)
         messId, uid: targetUid, permissions,
         updatedBy: actor.uid, updatedByRole: currentActor.role, updatedAt: now
       });
+      transaction.update(targetRef, {
+        actionPermissions: permissions,
+        actionPermissionsUpdatedBy: actor.uid,
+        actionPermissionsUpdatedAt: now
+      });
       transaction.create(auditRef, {
         actorUid: actor.uid, actorRole: currentActor.role, targetUid,
         action: "manager_action_permissions_updated",
