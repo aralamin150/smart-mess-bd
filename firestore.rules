@@ -546,14 +546,16 @@ service cloud.firestore {
 
     function managerHasActionPermission(messId, permission) {
       let actor = profile();
+      let activeManager = isActiveMessManager(actor, messId);
       let permissionPath = userPermissionPath(messId, request.auth.uid);
       return isGlobalAdmin()
-        || (isActiveMessManager(actor, messId) && actor.role == 'admin')
-        || (isActiveMessManager(actor, messId)
-          && actor.role == 'manager'
-          && (!exists(permissionPath)
-            || (get(permissionPath).data.permissions is list
-              && get(permissionPath).data.permissions.hasAny([permission]))));
+        || (activeManager && (
+          actor.role == 'admin'
+          || (actor.role == 'manager'
+            && (!exists(permissionPath)
+              || (get(permissionPath).data.permissions is list
+                && get(permissionPath).data.permissions.hasAny([permission]))))
+        ));
     }
 
     function canWriteOrdinaryCollection(messId, collectionName, action) {
