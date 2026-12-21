@@ -145,7 +145,7 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
     tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,
       closedByName:actor.name,closeReason,reconciliation:summary});
     if(settingsSnap.data()?.activeCurrencyPeriodId===periodId){
-      tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+      tx.set(settingsRef,{activeCurrencyPeriodId:null,lastClosedCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     }
     tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,
       reason:closeReason,before:{status:"closing"},after:{status:"closed",totalRecords,totalAmountCents},
