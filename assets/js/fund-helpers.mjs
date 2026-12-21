@@ -82,7 +82,11 @@ export function buildFundTransaction({
   member = null,
   auditId,
   createdAt,
-  confirmedActual = false
+  confirmedActual = false,
+  currencyPeriodId = null,
+  currencyCode = "BDT",
+  currencySymbol = "৳",
+  currencyVersion = 1
 }){
   const allowedTypes = Object.keys(FUND_TRANSACTION_TYPES);
   if(!allowedTypes.includes(type)){
@@ -155,7 +159,11 @@ export function buildFundTransaction({
     type,
     direction: FUND_TRANSACTION_TYPES[type],
     amountCents,
-    currency: "BDT",
+    currency: currencyCode,
+    currencyCode,
+    currencySymbol,
+    currencyVersion,
+    ...(typeof currencyPeriodId === "string" && currencyPeriodId ? { currencyPeriodId } : {}),
     date,
     description: description.trim(),
     reference: normalizedReference,
