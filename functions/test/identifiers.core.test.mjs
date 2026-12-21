@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildMemberId, buildMessId } from "../src/core/identifiers.js";
+import { buildMemberId, buildMessId } from "../lib/core/identifiers.js";
 
 test("Mess IDs use year, Mess initials, manager initial and a server serial", () => {
   assert.equal(buildMessId(2026, "Smart Mess BD", "Manager Alamin", 1), "26SMBM01");
