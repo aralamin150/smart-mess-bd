@@ -38,21 +38,28 @@ function reason(value: unknown): string {
 async function actorFor(request: { auth?: { uid: string; token: Record<string, unknown> } | null }, messId: string): Promise<Actor> {
   if (!request.auth?.uid || request.auth.token.email_verified !== true) throw new HttpsError("unauthenticated","Verified sign-in is required.");
   const uid = request.auth.uid;
-  const [profileSnap, messSnap] = await Promise.all([db().doc(`users/${uid}`).get(),db().doc(`messes/${messId}`).get()]);
-  const p = profileSnap.data(), m = messSnap.data();
+  const [profileSnap, messSnap, membershipSnap] = await Promise.all([
+    db().doc(`users/${uid}`).get(),
+    db().doc(`messes/${messId}`).get(),
+    db().doc(`messes/${messId}/memberships/${uid}`).get()
+  ]);
+  const profile = profileSnap.data(), m = messSnap.data();
+  const membership = membershipSnap.exists ? membershipSnap.data() : null;
+  const actor = membership ? { ...profile, ...membership } : profile;
   const globalAdmin = GLOBAL_ADMIN_UID === uid && request.auth.token.globalAdmin === true;
-  const expiry = p?.subscriptionExpiresAt && typeof p.subscriptionExpiresAt.toMillis === "function"
-    ? p.subscriptionExpiresAt.toMillis()
-    : typeof p?.subscriptionExpiresAt === "number" ? p.subscriptionExpiresAt : null;
-  const subscriptionValid = p?.subscriptionStatus === undefined ||
-    ["active","trial","paid"].includes(String(p.subscriptionStatus));
-  if (!p || !m || typeof m.ownerUid !== "string" || (!globalAdmin && p.messId !== messId) ||
-      !["active","Active"].includes(String(p.status ?? "active")) ||
+  const expiry = profile?.subscriptionExpiresAt && typeof profile.subscriptionExpiresAt.toMillis === "function"
+    ? profile.subscriptionExpiresAt.toMillis()
+    : typeof profile?.subscriptionExpiresAt === "number" ? profile.subscriptionExpiresAt : null;
+  const subscriptionValid = profile?.subscriptionStatus === undefined ||
+    ["active","trial","paid"].includes(String(profile.subscriptionStatus));
+  if (!profile || !actor || !m || typeof m.ownerUid !== "string" ||
+      (!globalAdmin && !membership && profile.messId !== messId) ||
+      !["active","Active"].includes(String(actor.status ?? "active")) ||
       !subscriptionValid || (expiry !== null && expiry < Date.now()) ||
-      (!globalAdmin && p.role !== "admin")) {
+      (!globalAdmin && actor.role !== "admin")) {
     throw new HttpsError("permission-denied","Only an active Mess Admin or the configured Global Admin may manage currency periods.");
   }
-  return {uid,messId,role:globalAdmin ? "admin" : String(p.role),name:String(p.username ?? p.name ?? "Global Admin")};
+  return {uid,messId,role:globalAdmin ? "admin" : String(actor.role),name:String(profile.username ?? profile.name ?? "Global Admin")};
 }
 function currencyData(data: Record<string, unknown>) {
   const currencyCode = data.currencyCode;
