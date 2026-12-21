@@ -304,7 +304,7 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
       existingMembership.messId !== messId ||
       (existingMembership.uid && existingMembership.uid !== uid) ||
       existingMembership.memberId !== memberRef.id ||
-      !["inactive", "deactivated", "suspended"].includes(String(existingMembership.status ?? "").toLowerCase()) ||
+      !["disabled", "inactive", "deactivated", "suspended"].includes(String(existingMembership.status ?? "").toLowerCase()) ||
       existingMembership.accountType !== "mess_member"
     )) {
       throw new HttpsError("already-exists", "This account already has an active or differently linked membership in the selected Mess.");
