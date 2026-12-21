@@ -136,8 +136,8 @@ service cloud.firestore {
     function canWriteMonthlyClose(messId, actor) {
       return actor is map
         && actor.messId == messId
-        && actor.get('status', 'active') in ['active', 'Active']
-        && actor.role in ['manager', 'admin'];
+        && actor.role in ['manager', 'admin']
+        && isActiveMessManager(actor, messId);
     }
 
     function validAccountingMonth(month) {
