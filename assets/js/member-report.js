@@ -5,6 +5,8 @@ from '../../firebase/firebase-config.js';
 
 import {
 collection,
+doc,
+getDoc,
 getDocs
 }
 from "../../firebase/tenant-data.js";
@@ -76,7 +78,7 @@ const member = doc.data();
 
 memberSelect.innerHTML += `
 
-<option value="${member.name}">
+<option value="${doc.id}">
 ${member.name}
 </option>
 
@@ -103,18 +105,30 @@ return;
 
 }
 
-const snapshot =
-await getDocs(
-collection(db,'members')
-);
+const [snapshot, depositSnapshot, settingsSnapshot] = await Promise.all([
+  getDocs(collection(db,'members')),
+  getDocs(collection(db,'deposits')),
+  getDoc(doc(db,'settings','mess_settings'))
+]);
+const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+const periodId = settings.activeCurrencyPeriodId || settings.lastClosedCurrencyPeriodId || null;
+const currencySymbol = typeof settings.currency === "string" ? settings.currency : "৳";
 
 snapshot.forEach((doc)=>{
 
 const member = doc.data();
 
-if(
-member.name === selectedMember
-){
+if(doc.id === selectedMember){
+  const advanceCents = periodId
+    ? depositSnapshot.docs.reduce((sum, item)=>{
+        const record = item.data();
+        if(record.currencyPeriodId !== periodId || record.memberId !== doc.id) return sum;
+        const cents = Number.isSafeInteger(record.amountCents)
+          ? record.amountCents
+          : Math.round(Number(record.amount || 0) * 100);
+        return sum + cents;
+      }, 0)
+    : Math.round(Number(member.advance || 0) * 100);
 
 rName.innerText =
 member.name || '';
@@ -126,13 +140,13 @@ rRoom.innerText =
 member.room || '';
 
 rRent.innerText =
-(member.rent || 0) + ' ৳';
+periodId ? 'Unavailable — period currency not recorded' : (member.rent || 0) + ' ' + currencySymbol;
 
 rAdvance.innerText =
-(member.advance || 0) + ' ৳';
+(advanceCents / 100).toFixed(2) + ' ' + currencySymbol;
 
 rDue.innerText =
-(member.due || 0) + ' ৳';
+periodId ? 'Unavailable — period currency not recorded' : (member.due || 0) + ' ' + currencySymbol;
 
 rBua.innerText =
 
@@ -151,7 +165,7 @@ rFixedBill.innerText = '--';
 rFinalDue.innerText = '--';
 
 invoiceBtn.href =
-`invoice.html?member=${member.name}`;
+`invoice.html?member=${encodeURIComponent(member.name || '')}`;
 
 memberReportResult.style.display =
 'block';
