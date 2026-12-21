@@ -754,9 +754,11 @@ export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request)
       const tenantRef = db.doc(`messes/${messId}`);
       const permissionRef = db.doc(`messes/${messId}/userPermissions/${targetUid}`);
       const membershipRef = db.doc(`messes/${messId}/memberships/${actor.uid}`);
-      const [actorSnapshot, targetSnapshot, tenantSnapshot, permissionSnapshot, operationSnapshot, actorMembershipSnapshot] = await Promise.all([
+      const targetMembershipRef = db.doc(`messes/${messId}/memberships/${targetUid}`);
+      const [actorSnapshot, targetSnapshot, tenantSnapshot, permissionSnapshot, operationSnapshot, actorMembershipSnapshot, targetMembershipSnapshot] = await Promise.all([
         transaction.get(actorRef), transaction.get(targetRef), transaction.get(tenantRef),
-        transaction.get(permissionRef), transaction.get(operationRef), transaction.get(membershipRef)
+        transaction.get(permissionRef), transaction.get(operationRef), transaction.get(membershipRef),
+        transaction.get(targetMembershipRef)
       ]);
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
@@ -768,7 +770,7 @@ export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request)
         }
         return operationSnapshot.data()?.result;
       }
-      const target = asProfile(targetSnapshot, targetUid);
+      const target = { ...asProfile(targetSnapshot, targetUid), ...(targetMembershipSnapshot.exists ? targetMembershipSnapshot.data() : {}) } as ProfileLike;
       if (target.messId !== messId || target.role !== "manager") {
         throw new HttpsError("failed-precondition", "Action permissions can only be assigned to a Manager in the selected Mess.");
       }
@@ -781,11 +783,13 @@ export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request)
         messId, uid: targetUid, permissions,
         updatedBy: actor.uid, updatedByRole: currentActor.role, updatedAt: now
       });
-      transaction.update(targetRef, {
+      const permissionUpdate = {
         actionPermissions: permissions,
         actionPermissionsUpdatedBy: actor.uid,
         actionPermissionsUpdatedAt: now
-      });
+      };
+      if (targetMembershipSnapshot.exists) transaction.update(targetMembershipRef, permissionUpdate);
+      else transaction.update(targetRef, permissionUpdate);
       transaction.create(auditRef, {
         actorUid: actor.uid, actorRole: currentActor.role, targetUid,
         action: "manager_action_permissions_updated",
