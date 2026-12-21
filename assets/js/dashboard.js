@@ -1070,6 +1070,18 @@ try{
     throw new Error('The selected Mess membership could not be verified.');
   }
   const selectedMessId = selectedMembership.messId;
+  if(selectedMembership.role === "viewer" && typeof selectedMembership.memberId === "string"){
+    sessionStorage.setItem("messId", selectedMessId);
+    localStorage.setItem("messId", selectedMessId);
+    sessionStorage.setItem("userRole", "viewer");
+    localStorage.setItem("userRole", "viewer");
+    sessionStorage.setItem("accountType", "mess_member");
+    localStorage.setItem("accountType", "mess_member");
+    sessionStorage.setItem("memberId", selectedMembership.memberId);
+    localStorage.setItem("memberId", selectedMembership.memberId);
+    window.location.replace("pages/members/dashboard.html");
+    return;
+  }
   dashboardProfile = { ...profile, ...selectedMembership, uid: user.uid, messId: selectedMessId };
   const switcherWrap = document.getElementById('messSwitcherWrap');
   const switcher = document.getElementById('messSwitcher');
