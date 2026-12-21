@@ -224,9 +224,10 @@ export const listMessAccounts = onCall(CALLABLE_OPTIONS, async (request) => {
     db.collection(`messes/${messId}/memberships`).limit(200).get(),
     db.collection("users").where("messId", "==", messId).limit(200).get()
   ]);
-  const membershipByUid = new Map(
-    membershipSnapshot.docs.map((item) => [item.id, item.data()])
-  );
+  const membershipByUid = new Map<string, Record<string, unknown>>();
+  for (const item of membershipSnapshot.docs) {
+    membershipByUid.set(item.id, item.data());
+  }
   const uids = [...new Set([
     ...membershipSnapshot.docs.map((item) => item.id),
     ...legacySnapshot.docs.map((item) => item.id)
