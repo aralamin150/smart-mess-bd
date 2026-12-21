@@ -54,6 +54,7 @@ async function actorFor(request: { auth?: { uid: string; token: Record<string, u
     ["active","trial","paid"].includes(String(profile.subscriptionStatus));
   if (!profile || !actor || !m || typeof m.ownerUid !== "string" ||
       (!globalAdmin && !membership && profile.messId !== messId) ||
+      !["active","Active"].includes(String(profile.status ?? "active")) ||
       !["active","Active"].includes(String(actor.status ?? "active")) ||
       !subscriptionValid || (expiry !== null && expiry < Date.now()) ||
       (!globalAdmin && actor.role !== "admin")) {
