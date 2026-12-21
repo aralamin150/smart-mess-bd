@@ -29,16 +29,20 @@ async function ensureManagerRecords(auth, db, user, details){
   const profileRef = doc(db, "users", user.uid);
   const messRef = doc(db, "messes", user.uid);
   const settingsRef = doc(db, "messes", user.uid, "settings", "mess_settings");
-  const [profileSnap, messSnap, settingsSnap] = await Promise.all([getDoc(profileRef), getDoc(messRef), getDoc(settingsRef)]);
-  if(profileSnap.exists() || messSnap.exists() || settingsSnap.exists()){
-    if(profileSnap.exists() && messSnap.exists() && settingsSnap.exists()){
-      const profile = profileSnap.data(), mess = messSnap.data();
-      if(profile.email?.trim().toLowerCase() !== user.email.trim().toLowerCase() || profile.messId !== user.uid || mess.ownerUid !== user.uid){
-        throw new Error("Existing account records do not match this signed-in owner.");
-      }
-      return { created:false, messId:user.uid, legacy:true };
+  // The owner can always read their own profile. Read tenant documents only
+  // after that profile proves ownership; Firestore Rules intentionally deny
+  // probing another or not-yet-owned tenant.
+  const profileSnap = await getDoc(profileRef);
+  if(profileSnap.exists()){
+    const [messSnap, settingsSnap] = await Promise.all([getDoc(messRef), getDoc(settingsRef)]);
+    if(!messSnap.exists() || !settingsSnap.exists()){
+      throw new Error("Existing account records are incomplete. Contact the administrator; no existing data was changed.");
     }
-    throw new Error("Incomplete existing account records detected. Contact the administrator; no existing data was changed.");
+    const profile = profileSnap.data(), mess = messSnap.data();
+    if(profile.email?.trim().toLowerCase() !== user.email.trim().toLowerCase() || profile.messId !== user.uid || mess.ownerUid !== user.uid){
+      throw new Error("Existing account records do not match this signed-in owner.");
+    }
+    return { created:false, messId:user.uid, legacy:true };
   }
   const records = planManagerRegistrationRecords(user, details);
   const batch = writeBatch(db);
