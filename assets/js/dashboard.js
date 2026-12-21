@@ -1047,11 +1047,6 @@ try{
     throw new Error('Account profile does not match the signed-in account.');
   }
 
-  if(profile.accountType === 'mess_member'){
-    window.location.replace('pages/members/dashboard.html');
-    return;
-  }
-
   if(profile.status === 'disabled'){
     await signOut(auth);
     clearDashboardAccountCache();
@@ -1111,8 +1106,9 @@ try{
     userStatus: selectedMembership.status || 'active',
     username: profile.username || user.email,
     messId: selectedMessId,
-    accountType: profile.accountType || 'user',
-    ...(profile.memberId ? {memberId: profile.memberId} : {})
+    accountType: selectedMembership.role === 'viewer' && typeof selectedMembership.memberId === 'string'
+      ? 'mess_member' : 'user',
+    ...(selectedMembership.memberId ? {memberId: selectedMembership.memberId} : {})
   };
   Object.entries(storedAccount).forEach(([key, value])=>{
     sessionStorage.setItem(key, value);
