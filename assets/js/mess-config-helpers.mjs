@@ -61,6 +61,8 @@ export function normalizeCurrencySettings(settings = {}){
     language:SUPPORTED_LANGUAGES.some((item)=>item.code === settings.language)
       ? settings.language : "en",
     currencyVersion:Number.isSafeInteger(settings.currencyVersion) && settings.currencyVersion > 0
-      ? settings.currencyVersion : 1
+      ? settings.currencyVersion : 1,
+    activeCurrencyPeriodId:typeof settings.activeCurrencyPeriodId === "string"
+      ? settings.activeCurrencyPeriodId : null
   };
 }
