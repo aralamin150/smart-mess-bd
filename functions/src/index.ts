@@ -941,6 +941,16 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         statusUpdatedAt: FieldValue.serverTimestamp(),
         statusUpdatedBy: actor.uid
       };
+      // Keep a member's shared login profile usable when reactivating one Mess.
+      // Other Mess memberships retain their own independent status.
+      if (target.accountType === "mess_member" && validated.status === "active" &&
+          targetSnapshot.exists && targetSnapshot.data()?.status !== "active") {
+        transaction.update(targetRef, {
+          status: "active",
+          statusUpdatedAt: FieldValue.serverTimestamp(),
+          statusUpdatedBy: actor.uid
+        });
+      }
       if (targetMembershipSnapshot.exists) {
         const membership = targetMembershipSnapshot.data()!;
         if (membership.messId !== data.messId || (membership.uid && membership.uid !== data.targetUid)) {
