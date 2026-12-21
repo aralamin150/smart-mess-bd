@@ -100,13 +100,16 @@ async function loadPeriods(){
 async function initialize(user){
   if(!user){status.textContent="Sign in required";openButton.disabled=true;return;}
   const messId=currentMessId();
-  const profile=await getDoc(doc(db,"users",user.uid));
+  const [profile, tokenResult] = await Promise.all([
+    getDoc(doc(db,"users",user.uid)),
+    user.getIdTokenResult(true)
+  ]);
   const actorProfile = profile.exists() ? profile.data() : null;
-  if(!actorProfile || actorProfile.messId !== messId ||
-    actorProfile.role !== "admin" ||
+  const globalAdmin = tokenResult.claims.globalAdmin === true;
+  if(!actorProfile || (!globalAdmin && (actorProfile.messId !== messId || actorProfile.role !== "admin")) ||
     !["active","Active",undefined].includes(actorProfile.status)){
     openButton.disabled=true;closeButton.disabled=true;
-    tell("Only the active Mess Admin can manage currency periods.",true);return;
+    tell("Only an active Mess Admin or verified Global Admin can manage currency periods.",true);return;
   }
   startDate.value=dateToday();
   await loadPeriods();
