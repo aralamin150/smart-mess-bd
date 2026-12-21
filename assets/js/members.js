@@ -14,6 +14,7 @@ import {
   currentMessId
 } from "../../firebase/tenant-data.js";
 import { normalizeInvitationEmail } from "./member-invitation-helpers.mjs";
+import { newRequestKey, setUserStatus } from "./backend-client.js";
 
 const userRole =
   sessionStorage.getItem("userRole") ||
@@ -565,36 +566,44 @@ async function changeMembershipState(id, action){
     if(member.accessStatus === "deactivated"){
       throw new Error("Membership is already deactivated.");
     }
+    if(member.authUid){
+      await setUserStatus({
+        messId: currentMessId(),
+        targetUid: member.authUid,
+        status: "disabled",
+        idempotencyKey: newRequestKey("member-status")
+      });
+      showMessage("Membership Deactivated", "success");
+      await loadMembers();
+      return;
+    }
     afterStatus = "deactivated";
     auditAction = "member_deactivated";
     batch.update(memberRef, {
       accessStatus: afterStatus,
       status: "Inactive"
     });
-    if(member.authUid){
-      batch.update(doc(db, "users", member.authUid), {status: "disabled"});
-      batch.update(doc(db, "invitations", member.invitationEmail), {
-        status: "deactivated",
-        deactivatedAt: serverTimestamp()
-      });
-    }
   }else if(action === "reactivate"){
     if(member.accessStatus !== "deactivated"){
       throw new Error("Only deactivated memberships can be reactivated.");
     }
-    afterStatus = member.authUid ? "active" : "unlinked";
+    if(member.authUid){
+      await setUserStatus({
+        messId: currentMessId(),
+        targetUid: member.authUid,
+        status: "active",
+        idempotencyKey: newRequestKey("member-status")
+      });
+      showMessage("Membership Reactivated", "success");
+      await loadMembers();
+      return;
+    }
+    afterStatus = "unlinked";
     auditAction = "member_reactivated";
     batch.update(memberRef, {
       accessStatus: afterStatus,
       status: "Active"
     });
-    if(member.authUid){
-      batch.update(doc(db, "users", member.authUid), {status: "active"});
-      batch.update(doc(db, "invitations", member.invitationEmail), {
-        status: "accepted",
-        reactivatedAt: serverTimestamp()
-      });
-    }
   }else{
     throw new Error("Unsupported membership action.");
   }
