@@ -99,17 +99,24 @@ function actorFromSnapshot(
   uid: string,
   messId: string,
   allowedRoles: Role[],
-  globalAdmin = false
+  globalAdmin = false,
+  membershipSnapshot?: DocumentSnapshot
 ): ProfileLike & { uid: string; messId: string; role: Role } {
   const profile = asProfile(snapshot, uid);
-  if ((!globalAdmin && profile.messId !== messId) || !isActiveMembership(profile) ||
-      (!globalAdmin && (!isRole(profile.role) || !allowedRoles.includes(profile.role)))) {
+  const membership = membershipSnapshot?.exists ? membershipSnapshot.data() : null;
+  const actor = membership ? { ...profile, ...membership, uid } : profile;
+  const hasLegacyMembership = !membership && profile.messId === messId;
+  if ((!globalAdmin && !hasLegacyMembership && !membership) || !isActiveMembership(actor) ||
+      (!globalAdmin && (!isRole(actor.role) || !allowedRoles.includes(actor.role as Role)))) {
     throw new HttpsError("permission-denied", "The authenticated account is no longer authorized for this Mess.");
+  }
+  if (membership && membership.messId !== messId) {
+    throw new HttpsError("permission-denied", "The Mess membership does not match the selected Mess.");
   }
   if (globalAdmin && !allowedRoles.includes("admin")) {
     throw new HttpsError("permission-denied", "Global Admin access is not permitted for this operation.");
   }
-  return { ...profile, messId, role: globalAdmin ? "admin" : profile.role as Role };
+  return { ...actor, uid, messId, role: globalAdmin ? "admin" : actor.role as Role };
 }
 
 async function requireActor(
@@ -559,12 +566,13 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
     const result = await db.runTransaction(async (transaction) => {
       const operationRef = idempotencyRef(data.messId, "manageRole", data.idempotencyKey);
       const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const actorMembershipSnapshot = await transaction.get(db.doc(`messes/${data.messId}/memberships/${actor.uid}`));
       const targetSnapshot = await transaction.get(db.doc(`users/${data.targetUid}`));
       const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request));
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request), actorMembershipSnapshot);
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) {
@@ -720,14 +728,15 @@ export const setUserActionPermissions = onCall(CALLABLE_OPTIONS, async (request)
       const targetRef = db.doc(`users/${targetUid}`);
       const tenantRef = db.doc(`messes/${messId}`);
       const permissionRef = db.doc(`messes/${messId}/userPermissions/${targetUid}`);
-      const [actorSnapshot, targetSnapshot, tenantSnapshot, permissionSnapshot, operationSnapshot] = await Promise.all([
+      const membershipRef = db.doc(`messes/${messId}/memberships/${actor.uid}`);
+      const [actorSnapshot, targetSnapshot, tenantSnapshot, permissionSnapshot, operationSnapshot, actorMembershipSnapshot] = await Promise.all([
         transaction.get(actorRef), transaction.get(targetRef), transaction.get(tenantRef),
-        transaction.get(permissionRef), transaction.get(operationRef)
+        transaction.get(permissionRef), transaction.get(operationRef), transaction.get(membershipRef)
       ]);
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, messId, ["admin"], isGlobalAdminRequest(request));
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, messId, ["admin"], isGlobalAdminRequest(request), actorMembershipSnapshot);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) {
           throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
@@ -820,7 +829,7 @@ export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => 
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin"], isGlobalAdminRequest(request));
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin"], isGlobalAdminRequest(request), actorMembershipSnapshot);
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
@@ -1133,12 +1142,13 @@ export const executeRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
         throw new HttpsError("failed-precondition", error instanceof Error ? error.message : "Recovery initiator is invalid.");
       }
       const approverSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const approverMembershipSnapshot = await transaction.get(db.doc(`messes/${actor.messId}/memberships/${actor.uid}`));
       const initiatorSnapshot = await transaction.get(db.doc(`users/${initiatorUid}`));
       const tenantSnapshot = await transaction.get(db.doc(`messes/${actor.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentApprover = actorFromSnapshot(approverSnapshot, actor.uid, actor.messId, ["admin"], isGlobalAdminRequest(request));
+      const currentApprover = actorFromSnapshot(approverSnapshot, actor.uid, actor.messId, ["admin"], isGlobalAdminRequest(request), approverMembershipSnapshot);
       const currentInitiator = asProfile(initiatorSnapshot, initiatorUid);
       try {
         validateRecoveryApproval(currentInitiator, currentApprover, actor.messId);
