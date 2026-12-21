@@ -331,7 +331,8 @@ async function saveBulkDeposits(){
           note,date,month:billingMonth,billingMonth,
           status:"PAID",fundTransactionId:plan.transactionId,
           currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
-          currencyVersion:currencyContext.currencyVersion,currencyPeriodId:currencyContext.currencyPeriodId,
+          currencyVersion:currencyContext.currencyVersion,
+          ...(currencyContext.currencyPeriodId ? {currencyPeriodId:currencyContext.currencyPeriodId} : {}),
           createdBy:user.uid,createdAt:serverTimestamp()
         };
         const fundTransaction = buildFundTransaction({
