@@ -31,3 +31,5 @@ export function executeRecovery(data) { return call("executeRecovery", data); }
 export function getRecoveryReport(data) { return call("getRecoveryReport", data); }
 
 export function listMyMessMemberships(data = {}) { return call("listMyMessMemberships", data); }
+
+export function listMessAccounts(data) { return call("listMessAccounts", data); }
