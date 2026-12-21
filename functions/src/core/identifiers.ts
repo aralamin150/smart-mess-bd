@@ -1,5 +1,5 @@
 function initials(value: string, fallback: string): string {
-  const words = value.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
+  const words = value.normalize("NFKD").replace(/\\p{M}/gu, "")
     .toUpperCase().match(/[A-Z0-9]+/g) ?? [];
   if (words.length === 0) return fallback;
   if (words.length === 1) return words[0].slice(0, 3);
