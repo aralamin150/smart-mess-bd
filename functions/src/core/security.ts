@@ -69,6 +69,7 @@ export interface ProfileLike {
   status?: string;
   accountType?: string;
   memberId?: string;
+  invitationId?: string;
   permissions?: unknown;
   actionPermissions?: unknown;
   subscriptionStatus?: string;
