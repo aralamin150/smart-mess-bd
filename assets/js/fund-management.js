@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import {
   collection,
   currentMessId,
+  getCurrentMessActor,
   doc,
   getDoc,
   getDocs,
@@ -1036,12 +1037,12 @@ async function initialize(){
     const user = auth.currentUser || await authReady;
     if(!user) throw new Error("Sign in as a Mess Manager/Admin to manage the Fund.");
     messId = currentMessId();
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-    if(!profileSnapshot.exists() || !canManageFund(profileSnapshot.data(), messId)){
+    const actor = await getCurrentMessActor(db, user.uid);
+    if(!actor || !canManageFund(actor, messId)){
       panel.hidden = true;
       return;
     }
-    manager = profileSnapshot.data();
+    manager = actor;
     panel.hidden = false;
     document.getElementById("fundOpeningDate").value = today();
     document.getElementById("fundIncomeDate").value = today();
