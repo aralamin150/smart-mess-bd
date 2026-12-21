@@ -1,14 +1,13 @@
-import { runManagerRegistrationFlow, planManagerRegistrationRecords } from "./auth-flow-helpers.mjs";
+import { runManagerRegistrationFlow } from "./auth-flow-helpers.mjs";
 import {
   createUserWithEmailAndPassword,
   sendEmailVerification,
   signInWithEmailAndPassword
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  doc,
-  getDocFromServer,
-  runTransaction
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+  getFunctions,
+  httpsCallable
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
 export function registerMessManager(auth, db, { email, password, managerName, messName, countryCode = "BD", currencyCode = "BDT", language = "en" }){
   return runManagerRegistrationFlow({
@@ -19,76 +18,50 @@ export function registerMessManager(auth, db, { email, password, managerName, me
       await user.getIdToken(true);
     },
     sendVerification: sendEmailVerification,
-    ensureRecords: (user)=>ensureManagerRecords(db, user, { managerName, messName, countryCode, currencyCode, language })
+    ensureRecords: (user)=>ensureManagerRecords(auth, user, { managerName, messName, countryCode, currencyCode, language })
   });
 }
 
-async function ensureManagerRecords(db, user, details){
-  const profileRef = doc(db, "users", user.uid);
-  const messRef = doc(db, "messes", user.uid);
-  const settingsRef = doc(messRef, "settings", "mess_settings");
-
-  async function readExisting(read){
-    const current = (await read(profileRef)).data();
-    if(!current){
-      return null;
-    }
-    if(typeof current.email !== "string"
-      || current.email.trim().toLowerCase() !== user.email.trim().toLowerCase()
-      || current.role !== "manager"
-      || current.accountType !== "mess_manager"
-      || current.messId !== user.uid
-      || !["active", "Active"].includes(current.status)){
-      throw new Error("এই অ্যাকাউন্টে আগে থেকেই অন্য একটি প্রোফাইল আছে। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।");
-    }
-    if(user.emailVerified){
-      const [mess, settings] = await Promise.all([read(messRef), read(settingsRef)]);
-      if(!mess.exists() || mess.data().ownerUid !== user.uid || !settings.exists()){
-        throw new Error("আগের নিবন্ধন অসম্পূর্ণ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।");
-      }
-    }
-    return { created: false };
+async function ensureManagerRecords(auth, user, details){
+  if(!user.emailVerified){
+    throw new Error("Verify the account email before creating the Mess.");
   }
-
-  try{
-    return await runTransaction(db, async(transaction)=>{
-      const existing = await readExisting(ref=>transaction.get(ref));
-      if(existing){
-        return existing;
-      }
-
-      const [profileRecord, messRecord, settingsRecord] = planManagerRegistrationRecords(user, details);
-      transaction.set(profileRef, profileRecord.data);
-      transaction.set(messRef, messRecord.data);
-      transaction.set(settingsRef, settingsRecord.data);
-      return { created: true };
-    });
-  }catch(error){
-    if(error.code){
-      // Another submission may have committed the records while this write was in flight.
-      const existing = await readExisting(getDocFromServer).catch(()=>null);
-      if(existing){
-        return existing;
-      }
-    }
-    throw error;
+  const provision = httpsCallable(getFunctions(auth.app, "asia-south1"), "provisionMess");
+  const result = await provision({
+    managerName: details.managerName,
+    messName: details.messName,
+    countryCode: details.countryCode,
+    currencyCode: details.currencyCode,
+    language: details.language
+  });
+  const data = result.data || {};
+  if(typeof data.messId !== "string" || !data.messId){
+    throw new Error("The secure service did not return a valid Mess ID.");
   }
+  return {
+    created: data.created === true,
+    messId: data.messId,
+    legacy: data.legacy === true
+  };
 }
 
 export function managerRegistrationMessage({ recordPlan, verificationError, user }){
   if(verificationError){
-    return "মেস নিবন্ধন সম্পন্ন হয়েছে। যাচাইকরণ ইমেইল পাঠানো যায়নি। আবার সাইন ইন করে চেষ্টা করুন।";
+    return "যাচাইকরণ ইমেইল পাঠানো যায়নি। কিছুক্ষণ পর একই তথ্য দিয়ে আবার চেষ্টা করুন।";
   }
   if(!user.emailVerified){
-    return "মেস নিবন্ধন আছে। সাইন ইন করতে ইমেইল যাচাই করুন।";
+    return "যাচাইকরণ ইমেইল পাঠানো হয়েছে। ইমেইল যাচাই করে একই ফর্মে আবার নিবন্ধন সম্পন্ন করুন। এখনো কোনো মেস তৈরি করা হয়নি।";
   }
-  return recordPlan.created ? "মেস নিবন্ধন সম্পন্ন হয়েছে।" : "এই মেসের নিবন্ধন আগেই সম্পন্ন হয়েছে।";
+  if(recordPlan?.legacy){
+    return "আপনার আগের মেসের নিবন্ধন ও ID অপরিবর্তিত রাখা হয়েছে।";
+  }
+  return recordPlan.created ? `মেস নিবন্ধন সম্পন্ন হয়েছে। Mess ID: ${recordPlan.messId}` : `এই মেসের নিবন্ধন আগেই সম্পন্ন হয়েছে। Mess ID: ${recordPlan.messId}`;
 }
 
 export function managerRegistrationError(error){
   if(error.stage === "Registration profile and tenant setup"){
     if(error.code){
-      return "মেস নিবন্ধন সম্পন্ন হয়নি। একই ইমেইল ও পাসওয়ার্ড দিয়ে আবার চেষ্টা করুন। সমস্যা থাকলে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।";
+      return "মেস নিবন্ধন সম্পন্ন হয়নি। ইমেইল যাচাই করে একই ইমেইল ও পাসওয়ার্ড দিয়ে আবার চেষ্টা করুন।";
     }
     return error.cause.message;
   }
