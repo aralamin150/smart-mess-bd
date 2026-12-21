@@ -867,10 +867,18 @@ export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => 
       }
       const targetProfileRef = db.doc(`users/${data.targetUid}`);
       const targetProfileSnapshot = await transaction.get(targetProfileRef);
-      if (targetProfileSnapshot.exists) throw new HttpsError("already-exists", "The target account already has a profile.");
+      const existingProfile = targetProfileSnapshot.exists ? targetProfileSnapshot.data() : null;
       const targetMessId = data.mode === "new_mess" ? data.targetUid : data.messId;
       const targetMessRef = db.doc(`messes/${targetMessId}`);
       const targetSettingsRef = db.doc(`messes/${targetMessId}/settings/mess_settings`);
+      const targetMembershipRef = db.doc(`messes/${targetMessId}/memberships/${data.targetUid}`);
+      const targetMembershipSnapshot = await transaction.get(targetMembershipRef);
+      if (targetMembershipSnapshot.exists) throw new HttpsError("already-exists", "The target account is already a member of this Mess.");
+      if (existingProfile && (
+        typeof existingProfile.email !== "string" || normalizeEmail(existingProfile.email) !== email ||
+        existingProfile.status === "disabled" || existingProfile.accountType === "mess_member"
+      )) throw new HttpsError("failed-precondition", "The existing account cannot be added to this Mess.");
+      if (data.mode === "new_mess" && existingProfile) throw new HttpsError("already-exists", "A profile already exists for the new Mess owner.");
       if (data.mode === "new_mess") {
         const targetMessSnapshot = await transaction.get(targetMessRef);
         const targetSettingsSnapshot = await transaction.get(targetSettingsRef);
@@ -878,14 +886,27 @@ export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => 
       }
       const role = data.mode === "new_mess" ? "manager" : data.role;
       const accountType = data.mode === "new_mess" ? "mess_manager" : "user";
-      transaction.create(targetProfileRef, {
-        username: data.username,
-        email,
-        role,
-        accountType,
+      if (!existingProfile) {
+        transaction.create(targetProfileRef, {
+          username: data.username,
+          email,
+          role,
+          accountType,
+          messId: targetMessId,
+          status: "active",
+          permissions: [],
+          createdAt: FieldValue.serverTimestamp(),
+          createdBy: currentActor.uid
+        });
+      }
+      transaction.create(targetMembershipRef, {
+        uid: data.targetUid,
         messId: targetMessId,
+        role,
         status: "active",
         permissions: [],
+        actionPermissions: [],
+        joinedAt: FieldValue.serverTimestamp(),
         createdAt: FieldValue.serverTimestamp(),
         createdBy: currentActor.uid
       });
