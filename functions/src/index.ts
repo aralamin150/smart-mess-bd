@@ -183,7 +183,9 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
     if (!unique.has(messId)) unique.set(messId, membership);
   }
   const entries = [...unique.entries()];
-  const messSnapshots = await db.getAll(...entries.map(([messId]) => db.doc(`messes/${messId}`)));
+  const messSnapshots = entries.length
+    ? await db.getAll(...entries.map(([messId]) => db.doc(`messes/${messId}`)))
+    : [];
   return entries.flatMap(([messId, membership], index) => {
     const mess = messSnapshots[index];
     if (!mess.exists || typeof mess.data()?.ownerUid !== "string") return [];
