@@ -397,6 +397,10 @@ async function requireFundManager(){
     throw new Error("Only an active Manager/Admin in this mess can record deposits.");
   }
   const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+  if(!settings.activeCurrencyPeriodId &&
+    (settings.lastClosedCurrencyPeriodId || (Number.isSafeInteger(settings.currencyVersion) && settings.currencyVersion > 1))){
+    throw new Error("The Currency Period is closed. Open a new period before recording deposits.");
+  }
   const currencyContext = {
     currencyPeriodId:settings.activeCurrencyPeriodId || null,
     currencyCode:settings.currencyCode || "BDT",
