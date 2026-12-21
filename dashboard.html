@@ -856,6 +856,7 @@ Next ▶
   document.getElementById("dashboardRetry")?.addEventListener("click", () => window.location.reload());
   window.setTimeout(() => {
     if (document.body.classList.contains("dashboard-auth-pending")) {
+      if (loader) loader.style.display = "flex";
       message.hidden = false;
       const heading = loader?.querySelector("h4");
       if (heading) heading.textContent = "Dashboard could not finish loading";
