@@ -320,11 +320,13 @@ async function saveBulkDeposits(){
       }
       for(const item of snapshots){
         const {plan,memberDoc,memberRef,depositRef,fundRef} = item;
-        const currentAdvance = parseFundAmountToCents(
-          String(memberDoc.data().advance || 0),{allowZero:true}
-        );
-        const nextAdvance = currentAdvance + plan.amountCents;
-        if(!Number.isSafeInteger(nextAdvance)) throw new Error("A member advance exceeds the supported financial range.");
+        if(!currencyContext.currencyPeriodId){
+          const currentAdvance = parseFundAmountToCents(
+            String(memberDoc.data().advance || 0),{allowZero:true}
+          );
+          const nextAdvance = currentAdvance + plan.amountCents;
+          if(!Number.isSafeInteger(nextAdvance)) throw new Error("A member advance exceeds the supported financial range.");
+        }
         const depositData = {
           messId,member:plan.member.name,memberId:plan.member.id,
           amount:plan.amountCents/100,amountCents:plan.amountCents,
@@ -360,7 +362,9 @@ async function saveBulkDeposits(){
           reason:"Bulk deposit: manager confirmed actual funds received.",
           createdAt:serverTimestamp()
         });
-        transaction.update(memberRef,{advance:nextAdvance/100});
+        // The legacy member.advance field has no currency-period identity.
+        // Keep it untouched for period-scoped deposits; their amounts live in the period-tagged ledger.
+        if(!currencyContext.currencyPeriodId) transaction.update(memberRef,{advance:nextAdvance/100});
       }
     });
     document.querySelectorAll(".bulk-deposit-amount").forEach((input)=>{input.value="";});
@@ -595,13 +599,15 @@ if(depositForm){
         if(liveMember.name !== member.name){
           throw new Error("Member details changed; refresh the page.");
         }
-        const advanceCents = parseFundAmountToCents(
-          String(memberDoc.data().advance || 0),
-          { allowZero:true }
-        );
-        const nextAdvanceCents = advanceCents + amountCents;
-        if(!Number.isSafeInteger(nextAdvanceCents)){
-          throw new Error("Member advance exceeds the supported financial range.");
+        if(!currencyContext.currencyPeriodId){
+          const advanceCents = parseFundAmountToCents(
+            String(memberDoc.data().advance || 0),
+            { allowZero:true }
+          );
+          const nextAdvanceCents = advanceCents + amountCents;
+          if(!Number.isSafeInteger(nextAdvanceCents)){
+            throw new Error("Member advance exceeds the supported financial range.");
+          }
         }
         transaction.set(depositRef, depositData);
         transaction.set(fundTransactionRef, fundTransaction);
@@ -625,9 +631,10 @@ if(depositForm){
           reason:"Manager confirmed actual money was received into the Fund",
           createdAt:serverTimestamp()
         });
-        transaction.update(memberRef, {
-          advance:nextAdvanceCents / 100
-        });
+        // Period-tagged deposits are the source of truth for that currency's advance.
+        if(!currencyContext.currencyPeriodId){
+          transaction.update(memberRef, { advance:nextAdvanceCents / 100 });
+        }
       });
       depositForm.reset();
       depositDate.value = new Date().toISOString().split("T")[0];
