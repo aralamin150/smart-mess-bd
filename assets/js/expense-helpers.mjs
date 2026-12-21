@@ -384,12 +384,16 @@ export function isPersonalExpenseEnabled(settings){
 }
 
 export function canManageExpenses(profile, messId){
-  const active = profile &&
-    (profile.status === undefined || ["active", "Active"].includes(profile.status));
+  const expiry = profile?.subscriptionExpiresAt;
+  const expiryMs = typeof expiry?.toMillis === "function" ? expiry.toMillis()
+    : expiry instanceof Date ? expiry.getTime()
+      : typeof expiry === "number" ? expiry : null;
   return Boolean(
     profile &&
-    active &&
+    ["active", "Active", undefined].includes(profile.status) &&
     ["admin", "manager"].includes(profile.role) &&
-    profile.messId === messId
+    profile.messId === messId &&
+    (profile.subscriptionStatus === undefined || ["active", "trial", "paid"].includes(profile.subscriptionStatus)) &&
+    (expiryMs === null || expiryMs >= Date.now())
   );
 }
