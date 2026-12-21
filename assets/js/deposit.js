@@ -257,7 +257,7 @@ async function saveBulkDeposits(){
   button.disabled = true;
   status.textContent = "Saving all member deposits…";
   try{
-    const {user,messId,profile} = await requireFundManager();
+    const {user,messId,profile,currencyContext} = await requireFundManager();
     const activeMembers = depositMembers.filter((member)=>["Active","active"].includes(member.status));
     if(!activeMembers.length || activeMembers.length > 100){
       throw new Error("Bulk deposit requires 1–100 active members.");
@@ -289,7 +289,7 @@ async function saveBulkDeposits(){
       const auditId = crypto.randomUUID();
       return {member:validatedMember,amountCents,reference,transactionId,auditId};
     });
-    const openingRef = doc(db,"fundTransactions","opening_balance");
+    const openingRef = doc(db,"fundTransactions",makeFundTransactionId("opening_balance",null,currencyContext.currencyPeriodId));
     await runTransaction(db,async(transaction)=>{
       const opening = await transaction.get(openingRef);
       if(!opening.exists()) throw new Error("Register a verified opening balance before accepting Fund deposits.");
@@ -330,9 +330,12 @@ async function saveBulkDeposits(){
           method,trxId:plan.reference,receiptNo:`RCT-${plan.reference}`,
           note,date,month:billingMonth,billingMonth,
           status:"PAID",fundTransactionId:plan.transactionId,
+          currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
+          currencyVersion:currencyContext.currencyVersion,currencyPeriodId:currencyContext.currencyPeriodId,
           createdBy:user.uid,createdAt:serverTimestamp()
         };
         const fundTransaction = buildFundTransaction({
+          ...currencyContext,
           messId,type:"member_deposit",amountCents:plan.amountCents,date,
           createdBy:user.uid,
           createdByName:profile.username || profile.name || user.email || user.uid,
@@ -384,15 +387,21 @@ async function requireFundManager(){
   const user = auth.currentUser || await authReady;
   if(!user?.emailVerified) throw new Error("Sign in with a verified email before recording a deposit.");
   const messId = currentMessId();
-  const profileSnapshot = await getDoc(doc(db, "users", user.uid));
+  const [profileSnapshot,settingsSnapshot] = await Promise.all([
+    getDoc(doc(db, "users", user.uid)),
+    getDoc(doc(db, "settings", "mess_settings"))
+  ]);
   if(!profileSnapshot.exists() || !canManageFund(profileSnapshot.data(), messId)){
     throw new Error("Only an active Manager/Admin in this mess can record deposits.");
   }
-  return {
-    user,
-    messId,
-    profile:profileSnapshot.data()
+  const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+  const currencyContext = {
+    currencyPeriodId:settings.activeCurrencyPeriodId || null,
+    currencyCode:settings.currencyCode || "BDT",
+    currencySymbol:settings.currency || "৳",
+    currencyVersion:Number.isSafeInteger(settings.currencyVersion) ? settings.currencyVersion : 1
   };
+  return { user, messId, profile:profileSnapshot.data(), currencyContext };
 }
 
 function resolveLegacyMember(deposit){
@@ -503,7 +512,7 @@ if(depositForm){
         return;
       }
 
-      const { user, messId, profile } = await requireFundManager();
+      const { user, messId, profile, currencyContext } = await requireFundManager();
       const reference = normalizeFundReference(trxId.value).toLowerCase();
       if(!document.getElementById("depositActualConfirmed").checked){
         throw new Error("Confirm that the money was actually received into the Mess Fund.");
@@ -531,10 +540,13 @@ if(depositForm){
         date,
         month:billingMonth,
         fundTransactionId:transactionId,
+        currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
+        currencyVersion:currencyContext.currencyVersion,currencyPeriodId:currencyContext.currencyPeriodId,
         createdBy:user.uid,
         createdAt:serverTimestamp()
       };
       const fundTransaction = buildFundTransaction({
+        ...currencyContext,
         messId,
         type:"member_deposit",
         amountCents,
@@ -553,7 +565,7 @@ if(depositForm){
       const memberRef = doc(db, "members", member.id);
       await runTransaction(db, async(transaction)=>{
         const [opening, existingDeposit, existingFundTx, memberDoc] = await Promise.all([
-          transaction.get(doc(db, "fundTransactions", "opening_balance")),
+          transaction.get(doc(db, "fundTransactions", makeFundTransactionId("opening_balance",null,currencyContext.currencyPeriodId))),
           transaction.get(depositRef),
           transaction.get(fundTransactionRef),
           transaction.get(memberRef)
