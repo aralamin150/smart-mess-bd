@@ -291,17 +291,23 @@ export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
   const uid = requestUid(request);
   const authEmail = typeof request.auth?.token.email === "string" ? normalizeEmail(request.auth.token.email) : "";
   const data = inputObject(request.data);
-  const managerName = assertNonEmptyString(data.managerName, "managerName", 120);
-  const messName = assertNonEmptyString(data.messName, "messName", 120);
+  let managerName: string;
+  let messName: string;
+  try {
+    managerName = assertNonEmptyString(data.managerName, "managerName", 120);
+    messName = assertNonEmptyString(data.messName, "messName", 120);
+  } catch (error) {
+    throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "Manager and Mess names are invalid.");
+  }
   if (managerName.length < 2 || messName.length < 2) {
     throw new HttpsError("invalid-argument", "Manager and Mess names must contain at least two characters.");
   }
-  const currencyCode = typeof data.currencyCode === "string" ? data.currencyCode : "BDT";
+  const currencyCode = data.currencyCode === undefined ? "BDT" : assertNonEmptyString(data.currencyCode, "currencyCode", 3);
   const currency = MESS_CURRENCIES[currencyCode];
   if (!currency) throw new HttpsError("invalid-argument", "Unsupported currency code.");
-  const countryCode = typeof data.countryCode === "string" ? data.countryCode : currency.countryCode;
+  const countryCode = data.countryCode === undefined ? currency.countryCode : assertNonEmptyString(data.countryCode, "countryCode", 2);
   if (countryCode !== currency.countryCode) throw new HttpsError("invalid-argument", "Country and currency do not match.");
-  const language = data.language === "bn" ? "bn" : data.language === "en" ? "en" : null;
+  const language = data.language === "bn" ? "bn" : data.language === "en" || data.language === undefined ? "en" : null;
   if (!language) throw new HttpsError("invalid-argument", "Unsupported language.");
   const year = bangladeshYear();
   const yearCode = String(year).slice(-2);
