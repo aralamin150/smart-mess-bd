@@ -1008,6 +1008,20 @@ keys.forEach((key)=>{
 });
 }
 
+function withDashboardStartupTimeout(promise, timeoutMs = 15000){
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject)=>{
+      timer = window.setTimeout(()=>{
+        const error = new Error('Firebase account check timed out. Check your connection and try again.');
+        error.code = 'smart-mess/dashboard-startup-timeout';
+        reject(error);
+      }, timeoutMs);
+    })
+  ]).finally(()=>window.clearTimeout(timer));
+}
+
 function isCurrentDashboardUser(generation, uid){
 return generation === dashboardAuthGeneration
   && auth.currentUser?.uid === uid;
@@ -1029,7 +1043,7 @@ if(!user?.emailVerified){
 }
 
 try{
-  const profileSnapshot = await getDoc(doc(db, 'users', user.uid));
+  const profileSnapshot = await withDashboardStartupTimeout(getDoc(doc(db, 'users', user.uid)));
   if(!isCurrentDashboardUser(generation, user.uid)){
     return;
   }
