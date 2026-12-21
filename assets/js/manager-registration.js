@@ -9,7 +9,7 @@ import {
   httpsCallable
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
-export function registerMessManager(auth, db, { email, password, managerName, messName, countryCode = "BD", currencyCode = "BDT", language = "en" }){
+export function registerMessManager(auth, db, { email, password, managerName, messName, countryCode = "BD", currencyCode = "BDT", language = "en" }, options = {}){
   return runManagerRegistrationFlow({
     createAccount: ()=>createUserWithEmailAndPassword(auth, email, password),
     signInExisting: ()=>signInWithEmailAndPassword(auth, email, password),
@@ -18,7 +18,10 @@ export function registerMessManager(auth, db, { email, password, managerName, me
       await user.getIdToken(true);
     },
     sendVerification: sendEmailVerification,
-    ensureRecords: (user)=>ensureManagerRecords(auth, user, { managerName, messName, countryCode, currencyCode, language })
+    ensureRecords: (user)=>options.ensureRecords
+      ? options.ensureRecords(user, { managerName, messName, countryCode, currencyCode, language })
+      : ensureManagerRecords(auth, user, { managerName, messName, countryCode, currencyCode, language }),
+    deferProvisioningUntilVerified: options.deferProvisioningUntilVerified !== false
   });
 }
 
