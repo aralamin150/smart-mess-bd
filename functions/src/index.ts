@@ -286,6 +286,7 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
     const invitation = invitationSnapshot.data()!;
     const member = memberSnapshot.data()!;
     if (invitation.invitationId !== invitationId || invitation.messId !== messId ||
+        invitation.memberId !== memberRef.id ||
         normalizeEmail(String(invitation.email ?? "")) !== email || invitation.status !== "pending") {
       throw new HttpsError("failed-precondition", "Invitation is invalid, replaced, or no longer pending.");
     }
