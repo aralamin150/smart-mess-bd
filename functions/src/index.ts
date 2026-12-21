@@ -254,7 +254,7 @@ function roleAuditData(
   };
 }
 
-import { buildMessId } from "./core/identifiers.js";
+import { buildMemberId, buildMessId } from "./core/identifiers.js";
 
 const MESS_CURRENCIES: Record<string, { countryCode: string; symbol: string; name: string }> = {
   BDT: { countryCode: "BD", symbol: "৳", name: "Bangladeshi Taka" },
@@ -365,6 +365,33 @@ export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
     });
   } catch (error) {
     throw mapUnexpectedError(error, "provisionMess failed");
+  }
+});
+
+/** Allocates a permanent per-Mess Member ID. A failed later write may leave a gap, never reuse an ID. */
+export const allocateMemberId = onCall(CALLABLE_OPTIONS, async (request) => {
+  const data = inputObject(request.data);
+  const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  await consumeRateLimit(actor.messId, actor.uid, "allocateMemberId");
+  const counterRef = db.doc(`messes/${actor.messId}/systemCounters/memberIds`);
+  try {
+    return await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(counterRef);
+      const currentSerial = Number(snapshot.data()?.lastSerial ?? 0);
+      if (!Number.isSafeInteger(currentSerial) || currentSerial < 0 || currentSerial >= 999999) {
+        throw new HttpsError("resource-exhausted", "Member ID serial allocation limit reached.");
+      }
+      const serial = currentSerial + 1;
+      const memberId = buildMemberId(actor.messId, serial);
+      transaction.set(counterRef, {
+        lastSerial: serial,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: actor.uid
+      }, { merge: true });
+      return { memberId, serial };
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "allocateMemberId failed");
   }
 });
 
