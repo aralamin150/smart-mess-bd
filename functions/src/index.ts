@@ -167,12 +167,16 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
   const memberships = membershipSnapshot.docs
     .map((item) => item.data())
     .filter((item) => typeof item.messId === "string" && isActiveMembership(item));
-  if (!memberships.length && typeof profile.messId === "string" && isActiveMembership(profile)) {
+  if (typeof profile.messId === "string" && isActiveMembership(profile) &&
+      !memberships.some((item) => item.messId === profile.messId)) {
     memberships.push({
       uid,
       messId: profile.messId,
       role: profile.role,
       status: profile.status ?? "active",
+      accountType: profile.accountType ?? "user",
+      memberId: profile.memberId ?? null,
+      invitationId: profile.invitationId ?? null,
       permissions: profile.permissions ?? [],
       actionPermissions: profile.actionPermissions ?? []
     });
