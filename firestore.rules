@@ -2602,6 +2602,8 @@ service cloud.firestore {
         allow update: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
           && !request.resource.data.keys().hasAny(['fundTransactionId'])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -2615,6 +2617,7 @@ service cloud.firestore {
         // Financial history is never deletable by a Manager.
         allow delete: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
           && fundAuditMatches(
             messId, 'legacy-deposit-delete-' + depositId, depositId, 'legacy_deposit_deleted'
