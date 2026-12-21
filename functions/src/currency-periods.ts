@@ -97,19 +97,53 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
 export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
   const data=input(request.data), messId=id(data.messId,"messId"), periodId=id(data.periodId,"periodId"), actor=await actorFor(request,messId), closeReason=reason(data.reason);
   const periodRef=db().doc(`messes/${messId}/currencyPeriods/${periodId}`), settingsRef=db().doc(`messes/${messId}/settings/mess_settings`), auditRef=db().collection(`messes/${messId}/currencyPeriodAudit`).doc();
-  return db().runTransaction(async tx=>{
+  const endDate=typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10);
+  if(!isValidIsoDate(endDate)) throw new HttpsError("invalid-argument","A valid end date is required.");
+  // First acquire a close lock. New entries must be rejected while the period is closing.
+  const lockedPeriod = await db().runTransaction(async tx=>{
     const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
     if(!periodSnap.exists) throw new HttpsError("not-found","Currency period not found.");
     const period=periodSnap.data()!;
-    if(period.status!=="open") throw new HttpsError("failed-precondition","Only an open currency period can be closed.");
-    if(settingsSnap.data()?.activeCurrencyPeriodId!==periodId) throw new HttpsError("failed-precondition","This is not the active currency period.");
-    const endDate=typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10);
-    if(!isValidIsoDate(endDate) || endDate < String(period.startDate)) throw new HttpsError("invalid-argument","A valid end date on or after the period start is required.");
-    tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,closedByName:actor.name,closeReason});
-    tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
-    tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,reason:closeReason,before:{status:"open"},after:{status:"closed"},createdAt:FieldValue.serverTimestamp()});
-    return {periodId,status:"closed"};
+    if(period.status!=="open" && period.status!=="closing") throw new HttpsError("failed-precondition","Only an open or interrupted-closing period can be reconciled.");
+    if(settingsSnap.data()?.activeCurrencyPeriodId!==periodId && period.status!=="closing") throw new HttpsError("failed-precondition","This is not the active currency period.");
+    if(endDate < String(period.startDate)) throw new HttpsError("invalid-argument","End date cannot precede the period start.");
+    if(period.status==="open") tx.update(periodRef,{status:"closing",closingAt:FieldValue.serverTimestamp(),closingBy:actor.uid,closeReason});
+    return period;
   });
+  const collections=["expenses","personalExpenses","deposits","fundTransactions","fundReconciliations"];
+  const reconciliation:Record<string,{count:number;amountCents:number}>={};
+  for(const collectionName of collections){
+    const snapshot=await db().collection(`messes/${messId}/${collectionName}`)
+      .where("currencyPeriodId","==",periodId).get();
+    let amountCents=0;
+    for(const document of snapshot.docs){
+      const record=document.data();
+      const cents=Number.isSafeInteger(record.amountCents) ? Number(record.amountCents)
+        : Number.isFinite(record.amount) ? Math.round(Number(record.amount)*100) : 0;
+      amountCents+=cents;
+      if(!Number.isSafeInteger(amountCents)) throw new HttpsError("failed-precondition","Reconciliation total exceeds the supported range.");
+    }
+    reconciliation[collectionName]={count:snapshot.size,amountCents};
+  }
+  const totalRecords=Object.values(reconciliation).reduce((sum,item)=>sum+item.count,0);
+  const totalAmountCents=Object.values(reconciliation).reduce((sum,item)=>sum+item.amountCents,0);
+  await db().runTransaction(async tx=>{
+    const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
+    if(!periodSnap.exists || periodSnap.data()?.status!=="closing") throw new HttpsError("aborted","Currency period close lock was lost.");
+    const period=periodSnap.data()!;
+    const summary={periodId,messId,currencyCode:period.currencyCode,currencySymbol:period.currencySymbol,
+      currencyVersion:period.sequence,counts:reconciliation,totalRecords,totalAmountCents,
+      reconciledAt:FieldValue.serverTimestamp(),reconciledBy:actor.uid};
+    tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,
+      closedByName:actor.name,closeReason,reconciliation:summary});
+    if(settingsSnap.data()?.activeCurrencyPeriodId===periodId){
+      tx.set(settingsRef,{activeCurrencyPeriodId:null,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    }
+    tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,
+      reason:closeReason,before:{status:"closing"},after:{status:"closed",totalRecords,totalAmountCents},
+      createdAt:FieldValue.serverTimestamp()});
+  });
+  return {periodId,status:"closed",totalRecords,totalAmountCents,reconciliation};
 });
 
 export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
