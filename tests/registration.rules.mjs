@@ -198,6 +198,16 @@ test("a fresh owner needs verified email and trusted approval for Admin access",
   await assertFails(getDocFromServer(doc(db, "messes", manager.uid)));
 });
 
+test("Managers cannot bypass server Member ID allocation with random document IDs", async()=>{
+  const { owner, ownerUid } = await inviteFixture();
+  await assertFails(setDoc(doc(owner, `messes/${ownerUid}/members/random-member-id`), {
+    name: "Unlinked Member",
+    status: "Active",
+    accessStatus: "unlinked",
+    permissions: []
+  }));
+});
+
 async function inviteFixture(){
   const ownerUid = randomUUID();
   const email = `${randomUUID()}@example.invalid`;
