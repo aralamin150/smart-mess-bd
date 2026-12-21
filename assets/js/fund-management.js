@@ -205,8 +205,8 @@ function renderHistory(){
       item.type,
       item.memberName || item.source || "—",
       item.description,
-      item.direction === "inflow" ? formatFundMoney(item.amountCents) : "—",
-      item.direction === "outflow" ? formatFundMoney(item.amountCents) : "—",
+      item.direction === "inflow" ? formatFundMoney(item.amountCents,item.currencySymbol || "৳") : "—",
+      item.direction === "outflow" ? formatFundMoney(item.amountCents,item.currencySymbol || "৳") : "—",
       item.relatedRecordId || "—",
       item.createdByName || item.createdBy
     ]);
@@ -227,11 +227,11 @@ function renderReconciliationHistory(){
     appendRow(reconciliationTable, [
       item.date,
       item.reference,
-      formatFundMoney(item.ledgerBalanceCents),
-      formatFundMoney(item.physicalBalanceCents),
+      formatFundMoney(item.ledgerBalanceCents,item.currencySymbol || "৳"),
+      formatFundMoney(item.physicalBalanceCents,item.currencySymbol || "৳"),
       item.differenceCents === 0
         ? formatFundMoney(0)
-        : `${item.differenceCents > 0 ? "+" : "−"}${formatFundMoney(Math.abs(item.differenceCents))}`,
+        : `${item.differenceCents > 0 ? "+" : "−"}${formatFundMoney(Math.abs(item.differenceCents),item.currencySymbol || "৳")}`,
       item.note,
       item.createdByName || item.createdBy,
       item.adjustmentTransactionId || "Not adjusted"
@@ -243,14 +243,14 @@ function renderTransactions(summary){
   document.getElementById("fundOpeningBalance").textContent =
     summary.openingBalanceCents === null
       ? "Unverified"
-      : formatFundMoney(summary.openingBalanceCents);
+      : formatFundMoney(summary.openingBalanceCents,activeCurrencyContext.currencySymbol);
   document.getElementById("fundInflows").textContent =
-    summary.verified ? formatFundMoney(summary.inflowsCents) : "Unavailable";
+    summary.verified ? formatFundMoney(summary.inflowsCents,activeCurrencyContext.currencySymbol) : "Unavailable";
   document.getElementById("fundOutflows").textContent =
-    summary.verified ? formatFundMoney(summary.outflowsCents) : "Unavailable";
+    summary.verified ? formatFundMoney(summary.outflowsCents,activeCurrencyContext.currencySymbol) : "Unavailable";
   document.getElementById("fundBalance").textContent =
     summary.verified
-      ? formatFundMoney(summary.balanceCents)
+      ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)
       : "Unavailable — Opening Balance Required";
   const latestTransaction = transactions.slice().sort((left, right)=>
     String(right.date).localeCompare(String(left.date)) ||
@@ -261,7 +261,7 @@ function renderTransactions(summary){
   const cashBalance = document.getElementById("cashBalance");
   if(cashBalance){
     cashBalance.textContent = summary.verified
-      ? formatFundMoney(summary.balanceCents)
+      ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)
       : "Unavailable";
   }
   openingForm.hidden = ledgerTransactions.some((item)=>item.type === "opening_balance");
@@ -274,9 +274,9 @@ function renderTransactions(summary){
       ? "No Fund reconciliation has been recorded."
       : latestReconciliation.differenceCents === 0
         ? `Last reconciliation matched on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy}. ${latestReconciliation.note}`
-        : `Last reconciliation on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy} differed by ${formatFundMoney(Math.abs(latestReconciliation.differenceCents))}; ${latestReconciliation.adjustmentTransactionId ? `adjustment ${latestReconciliation.adjustmentTransactionId}` : "no adjustment was recorded"}. ${latestReconciliation.note}`;
+        : `Last reconciliation on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy} differed by ${formatFundMoney(Math.abs(latestReconciliation.differenceCents),latestReconciliation.currencySymbol || activeCurrencyContext.currencySymbol)}; ${latestReconciliation.adjustmentTransactionId ? `adjustment ${latestReconciliation.adjustmentTransactionId}` : "no adjustment was recorded"}. ${latestReconciliation.note}`;
   showStatus(summary.verified
-    ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents)}`
+    ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)}`
     : summary.reason === "opening_balance_required"
       ? "Opening Balance: Unverified. Fund Balance: Unavailable — Opening Balance Required."
       : `Fund balance unavailable: ${summary.reason}.`);
@@ -290,7 +290,7 @@ function renderTransactions(summary){
 
 function formatAmountOrUnavailable(cents){
   return Number.isSafeInteger(cents) && cents >= 0
-    ? formatFundMoney(cents)
+    ? formatFundMoney(cents,activeCurrencyContext.currencySymbol)
     : "Unavailable";
 }
 
@@ -330,7 +330,7 @@ function renderPaymentQueues(expenses, personalExpenses, summary){
       const row = appendRow(marketTable, [
         expense.date,
         expense.voucherNo || expense.id,
-        amountCents === null ? "Unavailable" : formatFundMoney(amountCents)
+        amountCents === null ? "Unavailable" : formatFundMoney(amountCents,activeCurrencyContext.currencySymbol)
       ]);
       const actionCell = document.createElement("td");
       if(amountCents === null){
@@ -438,7 +438,7 @@ async function loadFund(){
         fundAlert.textContent = "Fund balance alert is enabled, but the opening balance is not verified yet.";
         fundAlert.hidden = false;
       }else if(summary.balanceCents <= thresholdCents){
-        fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents)} is at or below the ${formatFundMoney(thresholdCents)} threshold.`;
+        fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)} is at or below the ${formatFundMoney(thresholdCents,activeCurrencyContext.currencySymbol)} threshold.`;
         fundAlert.hidden = false;
       }else{
         fundAlert.hidden = true;
