@@ -169,8 +169,11 @@ service cloud.firestore {
       let activePeriodId = settings == null
         ? null
         : settings.data.get('activeCurrencyPeriodId', null);
+      let hasClosedPeriod = settings != null
+        && (settings.data.get('lastClosedCurrencyPeriodId', null) is string
+          || settings.data.get('currencyVersion', 1) > 1);
       return activePeriodId == null
-        ? !data.keys().hasAny(['currencyPeriodId'])
+        ? !hasClosedPeriod && !data.keys().hasAny(['currencyPeriodId'])
         : data.get('currencyPeriodId', null) == activePeriodId
           && currencyPeriodMatches(messId, data);
     }
