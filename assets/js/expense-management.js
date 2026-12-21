@@ -578,6 +578,11 @@ async function saveFixedExpense(event){
         const finalRecord = validated;
         const recordToSave = {
           ...finalRecord,
+          currencyCode:currentCurrencySettings.currencyCode,
+          currencySymbol:currentCurrencySettings.currency,
+          currencyVersion:currentCurrencySettings.currencyVersion,
+          ...(currentCurrencySettings.activeCurrencyPeriodId
+            ? {currencyPeriodId:currentCurrencySettings.activeCurrencyPeriodId} : {}),
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -675,6 +680,8 @@ async function savePersonalExpense(event){
           currencyCode:currentCurrencySettings.currencyCode,
           currencySymbol:currentCurrencySettings.currency,
           currencyVersion:currentCurrencySettings.currencyVersion,
+          ...(currentCurrencySettings.activeCurrencyPeriodId
+            ? {currencyPeriodId:currentCurrencySettings.activeCurrencyPeriodId} : {}),
           createdBy: auth.currentUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
