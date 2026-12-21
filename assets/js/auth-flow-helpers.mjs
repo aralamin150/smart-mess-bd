@@ -57,7 +57,8 @@ export async function runManagerRegistrationFlow({
   signInExisting,
   refreshUser,
   sendVerification,
-  ensureRecords
+  ensureRecords,
+  deferProvisioningUntilVerified = true
 }){
   let credential;
   let resumedExistingAccount = false;
@@ -88,12 +89,27 @@ export async function runManagerRegistrationFlow({
 
   await runAuthStage("Authentication refresh", ()=>refreshUser(user));
 
+  let verificationError = null;
+  if(!user.emailVerified && deferProvisioningUntilVerified){
+    try{
+      await runAuthStage("Email verification", ()=>sendVerification(user));
+    }catch(error){
+      verificationError = error;
+    }
+    return {
+      credential,
+      user,
+      resumedExistingAccount,
+      verificationError,
+      recordPlan: { created: false, pendingVerification: true }
+    };
+  }
+
   const recordPlan = await runAuthStage(
     "Registration profile and tenant setup",
     ()=>ensureRecords(user, resumedExistingAccount)
   );
 
-  let verificationError = null;
   if(!user.emailVerified && recordPlan?.created !== false){
     try{
       await sendVerification(user);
