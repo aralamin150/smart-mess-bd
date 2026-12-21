@@ -378,6 +378,12 @@ export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
 export const allocateMemberId = onCall(CALLABLE_OPTIONS, async (request) => {
   const data = inputObject(request.data);
   const actor = await requireActor(request, data.messId, ["admin", "manager"]);
+  if (actor.role === "manager" && Object.prototype.hasOwnProperty.call(actor, "actionPermissions")) {
+    const permissions = actor.actionPermissions;
+    if (!Array.isArray(permissions) || !permissions.includes("members.create")) {
+      throw new HttpsError("permission-denied", "This Manager is not allowed to create members.");
+    }
+  }
   await consumeRateLimit(actor.messId, actor.uid, "allocateMemberId");
   const counterRef = db.doc(`messes/${actor.messId}/systemCounters/memberIds`);
   try {
