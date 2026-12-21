@@ -6,6 +6,20 @@ const buttonLabel = document.getElementById("loginButtonLabel");
 const pendingLabel = document.getElementById("loginPendingLabel");
 const loginFeedback = document.getElementById("loginFeedback");
 
+function withStartupTimeout(promise, stage, timeoutMs = 15000){
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject)=>{
+      timer = window.setTimeout(()=>{
+        const error = new Error(`${stage} timed out`);
+        error.code = "smart-mess/startup-timeout";
+        reject(error);
+      }, timeoutMs);
+    })
+  ]).finally(()=>window.clearTimeout(timer));
+}
+
 function showLoginFeedback(message){
   loginFeedback.textContent = message;
   loginFeedback.hidden = !message;
@@ -85,14 +99,14 @@ loginForm.addEventListener("submit", async(event)=>{
       { db, auth },
       { sendEmailVerification, signInWithEmailAndPassword, signOut },
       { loadOrLinkProfile }
-    ] = await Promise.all([
+    ] = await withStartupTimeout(Promise.all([
       import("../../firebase/firebase-config.js"),
       import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js"),
       import("./legacy-account-link.js")
-    ]);
+    ]), "Firebase modules");
 
     stage = "Firebase sign-in";
-    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const credential = await withStartupTimeout(signInWithEmailAndPassword(auth, email, password), "Firebase sign-in", 20000);
     clearSignIn = ()=>signOut(auth);
 
     if(!credential.user.emailVerified){
@@ -107,7 +121,7 @@ loginForm.addEventListener("submit", async(event)=>{
 
     stage = "Account profile";
     failureMessage = "অ্যাকাউন্টের প্রোফাইল চালু করা যায়নি। পুরোনো অ্যাকাউন্ট হলে ইমেইল ও ইউজারনেম যাচাইয়ের জন্য অ্যাডমিনের সঙ্গে যোগাযোগ করুন।";
-    const profile = await loadOrLinkProfile(db, credential.user);
+    const profile = await withStartupTimeout(loadOrLinkProfile(db, credential.user), "Account profile", 15000);
     if(!profile){
       throw new Error("No approved account profile.");
     }
@@ -172,8 +186,10 @@ loginForm.addEventListener("submit", async(event)=>{
     showLoginFeedback(stage === "Firebase sign-in"
       ? getSignInFeedback(error?.code)
       : failureMessage);
+    // Cleanup must never keep the login button disabled after a timeout.
     try{
-      await clearSignIn?.();
+      const cleanup = clearSignIn?.();
+      if(cleanup) void cleanup.catch(()=>{});
     }catch{
       // Keep the login failure visible if Firebase cannot sign out.
     }
