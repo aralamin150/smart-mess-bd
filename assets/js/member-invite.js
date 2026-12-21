@@ -7,13 +7,8 @@ import {
   signInWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  doc,
-  getDoc,
-  runTransaction,
-  serverTimestamp,
-  tenantDoc
-} from "../../firebase/tenant-data.js";
+import { doc, getDoc, tenantDoc } from "../../firebase/tenant-data.js";
+import { acceptMessInvitation } from "./backend-client.js";
 import {
   assertInvitationCanBeAccepted,
   normalizeInvitationEmail
@@ -238,84 +233,10 @@ acceptButton.addEventListener("click", async()=>{
     await user.getIdToken(true);
     assertInvitationCanBeAccepted(invitationData, user, messId);
 
-    const userProfileRef = doc(db, "users", user.uid);
-    const invitationRef = invitationReference();
-    const memberRef = tenantDoc(db, messId, "members", invitationData.memberId);
-    const auditRef = tenantDoc(
-      db,
+    await acceptMessInvitation({
       messId,
-      "membershipAudit",
-      crypto.randomUUID()
-    );
-
-    await runTransaction(db, async(transaction)=>{
-      const [profileSnapshot, liveInvitation, memberSnapshot] = await Promise.all([
-        transaction.get(userProfileRef),
-        transaction.get(invitationRef),
-        transaction.get(memberRef)
-      ]);
-
-      if(profileSnapshot.exists()){
-        // Profile already exists - this is not a failure; the user's account
-        // was already created/linked. Show message and redirect to login
- // instead of deleting Auth account
-        throw new Error("An account profile already exists. Sign in instead of accepting again.");
-      }
-
-      const currentInvitation = liveInvitation.data();
-      assertInvitationCanBeAccepted(currentInvitation, user, messId);
-      if(currentInvitation.invitationId !== invitationId){
-        throw new Error("Invitation link is invalid or has been replaced.");
-      }
-      if(!memberSnapshot.exists()){
-        throw new Error("Invited member record not found.");
-      }
-
-      const member = memberSnapshot.data();
-      if(
-        member.status !== "Active" ||
-        member.accessStatus !== "pending" ||
-        member.invitationId !== invitationId ||
-        member.invitationEmail !== invitedEmail ||
-        member.authUid
-      ){
-        throw new Error("Membership is no longer eligible for acceptance.");
-      }
-
-      transaction.update(invitationRef, {
-        status: "accepted",
-        acceptedUid: user.uid,
-        acceptedAt: serverTimestamp()
-      });
-      transaction.update(memberRef, {
-        authUid: user.uid,
-        accessStatus: "active",
-        acceptedAt: serverTimestamp()
-      });
-      transaction.set(userProfileRef, {
-        username: member.name,
-        email: invitedEmail,
-        role: "viewer",
-        accountType: "mess_member",
-        messId,
-        memberId: invitationData.memberId,
-        invitationId,
-        invitationEmail: invitedEmail,
-        status: "active",
-        createdAt: serverTimestamp()
-      });
-      transaction.set(auditRef, {
-        messId,
-        actorUid: user.uid,
-        actorRole: "viewer",
-        targetMemberId: invitationData.memberId,
-        targetUid: user.uid,
-        targetInvitationId: invitationId,
-        action: "invitation_accepted",
-        beforeStatus: "pending",
-        afterStatus: "active",
-        createdAt: serverTimestamp()
-      });
+      invitationId,
+      memberId:invitationData.memberId
     });
 
     sessionStorage.setItem("userRole", "viewer");
