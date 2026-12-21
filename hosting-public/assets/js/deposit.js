@@ -710,6 +710,12 @@ db,
 
 );
 
+const settingsSnapshot = await getDoc(doc(db, "settings", "mess_settings"));
+const messSettings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+const displayPeriodId = messSettings.activeCurrencyPeriodId ||
+  messSettings.lastClosedCurrencyPeriodId || null;
+const currencySymbol = typeof messSettings.currency === "string" ? messSettings.currency : "৳";
+
 let payments = [];
 
 snapshot.forEach(
@@ -769,34 +775,19 @@ return;
 
 }
 
-total +=
-
-Number(
-deposit.amount || 0
-);
-
-paymentCount++;
-
-const parsedDate = new Date(deposit.date);
-const depositDay = Number.isNaN(parsedDate.getTime())
-  ? ""
-  : parsedDate.toISOString().slice(0, 10);
-
-if(
-
-depositDay === todayDate ||
-
-deposit.date === todayDateAlt ||
-
-deposit.date === todayDate
-
-){
-
-today +=
-Number(
-deposit.amount || 0
-);
-
+const belongsToDisplayedPeriod = displayPeriodId
+  ? deposit.currencyPeriodId === displayPeriodId
+  : !deposit.currencyPeriodId;
+if(belongsToDisplayedPeriod){
+  total += Number(deposit.amount || 0);
+  paymentCount++;
+  const parsedDate = new Date(deposit.date);
+  const depositDay = Number.isNaN(parsedDate.getTime())
+    ? ""
+    : parsedDate.toISOString().slice(0, 10);
+  if(depositDay === todayDate || deposit.date === todayDateAlt || deposit.date === todayDate){
+    today += Number(deposit.amount || 0);
+  }
 }
 
 depositTable.innerHTML +=
@@ -837,7 +828,7 @@ ${deposit.receiptNo || '-'}
 
 <td>
 
-${deposit.amount} ৳
+${deposit.amount} ${deposit.currencySymbol || '৳'}
 
 </td>
 
@@ -957,7 +948,7 @@ totalCollection,
 
 total.toFixed(2)
 
-+ ' ৳'
++ ' ' + currencySymbol
 
 );
 
@@ -969,7 +960,7 @@ todayCollection,
 
 today.toFixed(2)
 
-+ ' ৳'
++ ' ' + currencySymbol
 
 );
 
