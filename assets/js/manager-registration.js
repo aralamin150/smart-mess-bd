@@ -18,14 +18,14 @@ export function registerMessManager(auth, db, { email, password, managerName, me
     sendVerification: sendEmailVerification,
     ensureRecords: (user)=>options.ensureRecords
       ? options.ensureRecords(user, { managerName, messName, countryCode, currencyCode, language })
-      : ensureManagerRecords(auth, user, { managerName, messName, countryCode, currencyCode, language }),
+      : ensureManagerRecords(auth, db, user, { managerName, messName, countryCode, currencyCode, language }),
     deferProvisioningUntilVerified: options.deferProvisioningUntilVerified !== false
   });
 }
 
-async function ensureManagerRecords(auth, user, details){
+async function ensureManagerRecords(auth, db, user, details){
   if(!user.emailVerified) throw new Error("Verify the account email before creating the Mess.");
-  const { db } = await import("../../firebase/firebase-config.js");
+  if(!db) throw new Error("Firestore is not initialized.");
   const profileRef = doc(db, "users", user.uid);
   const messRef = doc(db, "messes", user.uid);
   const settingsRef = doc(db, "messes", user.uid, "settings", "mess_settings");
