@@ -609,6 +609,9 @@ async function saveOtherIncome(event){
 
 async function saveReconciliation(event){
   event.preventDefault();
+  if(!activeCurrencyContext.isOpen){
+    throw new Error("The Currency Period is closed. Open a new period before recording reconciliation.");
+  }
   if(busy) return;
   busy = true;
   const button = reconciliationForm.querySelector("button[type=submit]");
