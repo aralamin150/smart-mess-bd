@@ -299,8 +299,15 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
         member.authUid) {
       throw new HttpsError("failed-precondition", "This membership is no longer eligible for acceptance.");
     }
-    if (membershipSnapshot.exists) {
-      throw new HttpsError("already-exists", "This account already has a membership in the selected Mess.");
+    const existingMembership = membershipSnapshot.exists ? membershipSnapshot.data()! : null;
+    if (existingMembership && (
+      existingMembership.messId !== messId ||
+      (existingMembership.uid && existingMembership.uid !== uid) ||
+      existingMembership.memberId !== memberRef.id ||
+      !["inactive", "deactivated", "suspended"].includes(String(existingMembership.status ?? "").toLowerCase()) ||
+      existingMembership.accountType !== "mess_member"
+    )) {
+      throw new HttpsError("already-exists", "This account already has an active or differently linked membership in the selected Mess.");
     }
     const existingProfile = profileSnapshot.exists ? profileSnapshot.data()! : null;
     if (existingProfile && (
@@ -323,7 +330,7 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
         createdAt: FieldValue.serverTimestamp()
       });
     }
-    transaction.create(membershipRef, {
+    const membershipData = {
       uid,
       messId,
       role: "viewer",
@@ -334,8 +341,18 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
       actionPermissions: [],
       invitationId,
       joinedAt: FieldValue.serverTimestamp(),
-      createdAt: FieldValue.serverTimestamp()
-    });
+      ...(existingMembership
+        ? {
+            rejoinedAt: FieldValue.serverTimestamp(),
+            rejoinCount: Math.max(0, Number(existingMembership.rejoinCount) || 0) + 1
+          }
+        : { createdAt: FieldValue.serverTimestamp() })
+    };
+    if (existingMembership) {
+      transaction.update(membershipRef, membershipData);
+    } else {
+      transaction.create(membershipRef, membershipData);
+    }
     transaction.update(invitationRef, {
       status: "accepted",
       acceptedUid: uid,
