@@ -467,16 +467,30 @@ saveBillBtn.addEventListener("click", async()=>{
     }
     const settingsSnapshot = await getDoc(doc(db,"settings","mess_settings"));
     const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+    let activePeriod = null;
+    if(!editBillId){
+      const activePeriodId = settings.activeCurrencyPeriodId;
+      if(typeof activePeriodId !== "string" || !activePeriodId){
+        throw new Error("Open a Currency Period before recording a new Bazaar bill.");
+      }
+      const periodSnapshot = await getDoc(doc(db, "currencyPeriods", activePeriodId));
+      activePeriod = periodSnapshot.exists() ? periodSnapshot.data() : null;
+      if(!activePeriod || activePeriod.status !== "open" || activePeriod.messId !== currentMessId()){
+        throw new Error("The active Currency Period is unavailable or closed. Contact the Mess Admin.");
+      }
+    }
     const currencySnapshot = editBillId
       ? {
           currencyCode:editedBill.currencyCode || "BDT",
           currencySymbol:editedBill.currencySymbol || "৳",
-          currencyVersion:editedBill.currencyVersion || 1
+          currencyVersion:editedBill.currencyVersion || 1,
+          ...(editedBill.currencyPeriodId ? {currencyPeriodId:editedBill.currencyPeriodId} : {})
         }
       : {
-          currencyCode:settings.currencyCode || "BDT",
-          currencySymbol:settings.currency || "৳",
-          currencyVersion:settings.currencyVersion || 1
+          currencyCode:activePeriod.currencyCode,
+          currencySymbol:activePeriod.currencySymbol,
+          currencyVersion:activePeriod.sequence,
+          currencyPeriodId:activePeriod.periodId
         };
     const items = bazaarItems.map((item)=>({ ...item }));
     const bill = {
