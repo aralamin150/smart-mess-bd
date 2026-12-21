@@ -2,7 +2,7 @@ import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, limit, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { doc, getDoc, tenantCollection, getCurrentMessActor, currentMessId } from "../../firebase/tenant-data.js";
-import { manageRole, setUserStatus, setUserActionPermissions, newRequestKey } from "./backend-client.js";
+import { manageRole, setUserStatus, setUserActionPermissions, newRequestKey, listMessAccounts } from "./backend-client.js";
 
 const state = document.getElementById("usersState");
 const contentPanel = document.getElementById("usersContent");
@@ -274,16 +274,13 @@ function render() {
   next.disabled = page >= pages;
 }
 async function loadAccounts() {
-  const [snapshot, permissionSnapshot] = await Promise.all([
-    getDocs(query(collection(db, "users"), where("messId", "==", messId), limit(fetchLimit))),
-    getDocs(tenantCollection(db, messId, "userPermissions"))
-  ]);
+  const result = await listMessAccounts({ messId });
   if (auth.currentUser?.uid !== currentUid) return;
-  const actionPermissionsByUid = new Map(permissionSnapshot.docs.map(item => [item.id, sortedManagerActions(item.data().permissions)]));
-  accounts = snapshot.docs.map(item => ({
-    id: item.id,
-    ...item.data(),
-    managerActionPermissions: actionPermissionsByUid.has(item.id) ? actionPermissionsByUid.get(item.id) : null
+  accounts = (Array.isArray(result) ? result : []).map(item => ({
+    ...item,
+    id: item.uid,
+    managerActionPermissions: Array.isArray(item.actionPermissions)
+      ? sortedManagerActions(item.actionPermissions) : null
   }));
   accounts.sort((a, b) => String(a.username || a.email || "").localeCompare(String(b.username || b.email || "")));
   render();
