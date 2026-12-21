@@ -25,7 +25,8 @@
 
     .register-box{
       position:relative;
-      z-index:2;
+      z-index:10000;
+      pointer-events:auto;
       width:95%;
       max-width:480px;
       padding:34px;
@@ -42,13 +43,22 @@
     .register-logo h1{font-size:28px;font-weight:bold;margin:12px 0 4px}
     .register-logo p{opacity:0.85;margin:0 0 22px}
     .input-group{
+      position:relative;
+      z-index:10001;
+      pointer-events:auto;
       background:rgba(255,255,255,0.12);
       border-radius:14px;
       overflow:hidden;
       margin-bottom:15px;
     }
-    .input-group-text{background:transparent;border:none;color:white;padding-left:16px}
+    .input-group-text{background:transparent;border:none;color:white;padding-left:16px;pointer-events:none}
     .form-control{
+      position:relative;
+      z-index:10001;
+      pointer-events:auto;
+      user-select:text;
+      -webkit-user-select:text;
+      touch-action:manipulation;
       height:52px;
       background:transparent!important;
       border:none!important;
@@ -56,6 +66,16 @@
       box-shadow:none!important;
     }
     .form-control::placeholder{color:#ddd}
+    .register-box input,
+    .register-box select{
+      pointer-events:auto!important;
+      opacity:1;
+    }
+    .register-box form{
+      position:relative;
+      z-index:10001;
+      pointer-events:auto;
+    }
     .login-btn{
       height:54px;
       border-radius:14px;
