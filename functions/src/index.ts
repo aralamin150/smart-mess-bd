@@ -254,6 +254,120 @@ function roleAuditData(
   };
 }
 
+import { buildMessId } from "./core/identifiers.js";
+
+const MESS_CURRENCIES: Record<string, { countryCode: string; symbol: string; name: string }> = {
+  BDT: { countryCode: "BD", symbol: "৳", name: "Bangladeshi Taka" },
+  INR: { countryCode: "IN", symbol: "₹", name: "Indian Rupee" },
+  USD: { countryCode: "US", symbol: "$", name: "US Dollar" },
+  GBP: { countryCode: "GB", symbol: "£", name: "British Pound" },
+  AED: { countryCode: "AE", symbol: "د.إ", name: "UAE Dirham" },
+  SAR: { countryCode: "SA", symbol: "﷼", name: "Saudi Riyal" },
+  QAR: { countryCode: "QA", symbol: "ر.ق", name: "Qatari Riyal" },
+  KWD: { countryCode: "KW", symbol: "د.ك", name: "Kuwaiti Dinar" },
+  OMR: { countryCode: "OM", symbol: "ر.ع.", name: "Omani Rial" },
+  BHD: { countryCode: "BH", symbol: "د.ب", name: "Bahraini Dinar" },
+  MYR: { countryCode: "MY", symbol: "RM", name: "Malaysian Ringgit" },
+  SGD: { countryCode: "SG", symbol: "S$", name: "Singapore Dollar" },
+  CAD: { countryCode: "CA", symbol: "C$", name: "Canadian Dollar" },
+  AUD: { countryCode: "AU", symbol: "A$", name: "Australian Dollar" },
+  EUR: { countryCode: "EU", symbol: "€", name: "Euro" },
+  JPY: { countryCode: "JP", symbol: "¥", name: "Japanese Yen" },
+  KRW: { countryCode: "KR", symbol: "₩", name: "South Korean Won" },
+  TRY: { countryCode: "TR", symbol: "₺", name: "Turkish Lira" },
+  PKR: { countryCode: "PK", symbol: "₨", name: "Pakistani Rupee" },
+  NPR: { countryCode: "NP", symbol: "रू", name: "Nepalese Rupee" },
+  LKR: { countryCode: "LK", symbol: "Rs", name: "Sri Lankan Rupee" },
+  ZAR: { countryCode: "ZA", symbol: "R", name: "South African Rand" }
+};
+
+function bangladeshYear(): number {
+  const year = new Intl.DateTimeFormat("en", { timeZone: "Asia/Dhaka", year: "numeric" }).format(new Date());
+  return Number(year);
+}
+
+/** Server-only Mess ID allocation. Existing UID-based tenants are returned unchanged. */
+export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
+  const uid = requestUid(request);
+  const authEmail = typeof request.auth?.token.email === "string" ? normalizeEmail(request.auth.token.email) : "";
+  const data = inputObject(request.data);
+  const managerName = assertNonEmptyString(data.managerName, "managerName", 120);
+  const messName = assertNonEmptyString(data.messName, "messName", 120);
+  if (managerName.length < 2 || messName.length < 2) {
+    throw new HttpsError("invalid-argument", "Manager and Mess names must contain at least two characters.");
+  }
+  const currencyCode = typeof data.currencyCode === "string" ? data.currencyCode : "BDT";
+  const currency = MESS_CURRENCIES[currencyCode];
+  if (!currency) throw new HttpsError("invalid-argument", "Unsupported currency code.");
+  const countryCode = typeof data.countryCode === "string" ? data.countryCode : currency.countryCode;
+  if (countryCode !== currency.countryCode) throw new HttpsError("invalid-argument", "Country and currency do not match.");
+  const language = data.language === "bn" ? "bn" : data.language === "en" ? "en" : null;
+  if (!language) throw new HttpsError("invalid-argument", "Unsupported language.");
+  const year = bangladeshYear();
+  const yearCode = String(year).slice(-2);
+  const profileRef = db.doc(`users/${uid}`);
+  const counterRef = db.doc(`systemCounters/messIds_${yearCode}`);
+
+  try {
+    return await db.runTransaction(async (transaction) => {
+      const profileSnapshot = await transaction.get(profileRef);
+      if (profileSnapshot.exists) {
+        const profile = profileSnapshot.data()!;
+        if (profile.email && normalizeEmail(profile.email) !== authEmail) {
+          throw new HttpsError("permission-denied", "The existing profile belongs to another email.");
+        }
+        if (profile.accountType !== "mess_manager" || typeof profile.messId !== "string") {
+          throw new HttpsError("already-exists", "This account already has a different profile.");
+        }
+        const existingMessRef = db.doc(`messes/${profile.messId}`);
+        const existingMess = await transaction.get(existingMessRef);
+        if (!existingMess.exists || existingMess.data()?.ownerUid !== uid) {
+          throw new HttpsError("failed-precondition", "The existing Mess ownership record is incomplete. No new Mess was created.");
+        }
+        return { messId: profile.messId, created: false, legacy: profile.messId === uid };
+      }
+
+      const counterSnapshot = await transaction.get(counterRef);
+      const currentSerial = Number(counterSnapshot.data()?.lastSerial ?? 0);
+      if (!Number.isSafeInteger(currentSerial) || currentSerial < 0 || currentSerial >= 999999) {
+        throw new HttpsError("resource-exhausted", "Mess ID serial allocation limit reached.");
+      }
+      const serial = currentSerial + 1;
+      const messId = buildMessId(year, messName, managerName, serial);
+      const messRef = db.doc(`messes/${messId}`);
+      const collision = await transaction.get(messRef);
+      if (collision.exists) {
+        throw new HttpsError("aborted", "Mess ID collision detected. Please retry.");
+      }
+      const now = FieldValue.serverTimestamp();
+      transaction.create(messRef, { name: messName, ownerUid: uid, createdAt: now, messId });
+      transaction.create(profileRef, {
+        username: managerName,
+        email: authEmail,
+        role: "manager",
+        accountType: "mess_manager",
+        messId,
+        status: "active",
+        createdAt: now
+      });
+      transaction.create(db.doc(`messes/${messId}/settings/mess_settings`), {
+        messName,
+        adminName: managerName,
+        countryCode,
+        currencyCode,
+        currency: currency.symbol,
+        currencyName: currency.name,
+        language,
+        currencyVersion: 1
+      });
+      transaction.set(counterRef, { year, lastSerial: serial, updatedAt: now }, { merge: true });
+      return { messId, created: true, legacy: false };
+    });
+  } catch (error) {
+    throw mapUnexpectedError(error, "provisionMess failed");
+  }
+});
+
 // Only the UID configured in the trusted Functions environment can activate the
 // single Global Admin custom claim. Client profile fields are never sufficient.
 export const activateGlobalAdmin = onCall(CALLABLE_OPTIONS, async (request) => {
