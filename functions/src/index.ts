@@ -241,13 +241,17 @@ function mapUnexpectedError(error: unknown, context: string): HttpsError {
   return new HttpsError("internal", "The secure backend operation could not be completed.");
 }
 
-function activeAdminCount(...snapshots: QuerySnapshot[]): number {
+function activeAdminCount(legacySnapshot: QuerySnapshot, membershipSnapshot: QuerySnapshot): number {
+  const membershipIds = new Set(membershipSnapshot.docs.map((doc) => doc.id));
   const active = new Set<string>();
-  for (const snapshot of snapshots) {
-    for (const doc of snapshot.docs) {
-      const data = doc.data();
-      if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
-    }
+  for (const doc of membershipSnapshot.docs) {
+    const data = doc.data();
+    if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
+  }
+  for (const doc of legacySnapshot.docs) {
+    if (membershipIds.has(doc.id)) continue;
+    const data = doc.data();
+    if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
   }
   return active.size;
 }
@@ -641,7 +645,7 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
       }
       const [legacyAdmins, messAdmins] = await Promise.all([
         transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")),
-        transaction.get(db.collection(`messes/${data.messId}/memberships`).where("role", "==", "admin"))
+        transaction.get(db.collection(`messes/${data.messId}/memberships`))
       ]);
       const validated = validateRoleMutation(
         currentActor,
