@@ -64,7 +64,7 @@ test("secondary Mess membership grants only that tenant role and inactive member
       setDoc(doc(db, `messes/${primaryId}`), { ownerUid:"primary-owner" }),
       setDoc(doc(db, `messes/${secondaryId}`), { ownerUid:"secondary-owner" }),
       setDoc(doc(db, `messes/${secondaryId}/memberships/multi`), {
-        uid:"multi", messId:secondaryId, role:"manager", status:"active", actionPermissions:[]
+        uid:"multi", messId:secondaryId, role:"manager", status:"active", actionPermissions:["menus.create"]
       }),
       setDoc(doc(db, "users/inactive"), { messId:inactiveId, role:"manager", status:"active" }),
       setDoc(doc(db, `messes/${inactiveId}`), { ownerUid:"inactive-owner" }),
