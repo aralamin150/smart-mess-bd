@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, before, after } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, getDoc, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
 
 const host = /^(localhost|127\.0\.0\.1):(\d+)$/.exec(process.env.FIRESTORE_EMULATOR_HOST ?? "");
 assert.ok(host, "Run this suite through the loopback Firestore Emulator.");
@@ -51,7 +51,7 @@ test("Legacy deposits allow audited Admin edits but never allow deletion",async(
   }));
   await assertFails((async()=>{await runTransaction(db,async(tx)=>tx.delete(depositRef));})());
   await assertFails((async()=>{await runTransaction(adminDb,async(tx)=>tx.delete(doc(adminDb,depositRef.path)));})());
-  assert.equal((await getDocFromServer(doc(adminDb,depositRef.path))).exists(),true);
+  assert.equal((await getDoc(doc(adminDb,depositRef.path))).exists(),true);
 });
 
 test("Closed currency periods block legacy deposit edits and deletes",async()=>{
