@@ -914,7 +914,7 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
       const [targetSnapshot, targetMembershipSnapshot] = await Promise.all([
         transaction.get(targetRef), transaction.get(targetMembershipRef)
       ]);
-      const target = asProfile(targetSnapshot, data.targetUid);
+      const target = { ...asProfile(targetSnapshot, data.targetUid), ...(targetMembershipSnapshot.exists ? targetMembershipSnapshot.data() : {}) } as ProfileLike;
       const targetMemberRef = target.accountType === "mess_member" && target.memberId
         ? db.doc(`messes/${data.messId}/members/${target.memberId}`)
         : null;
