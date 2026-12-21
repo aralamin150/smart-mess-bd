@@ -233,7 +233,7 @@ function renderReconciliationHistory(){
       formatFundMoney(item.ledgerBalanceCents,item.currencySymbol || "৳"),
       formatFundMoney(item.physicalBalanceCents,item.currencySymbol || "৳"),
       item.differenceCents === 0
-        ? formatFundMoney(0)
+        ? formatFundMoney(0,activeCurrencyContext.currencySymbol)
         : `${item.differenceCents > 0 ? "+" : "−"}${formatFundMoney(Math.abs(item.differenceCents),item.currencySymbol || "৳")}`,
       item.note,
       item.createdByName || item.createdBy,
@@ -271,6 +271,9 @@ function renderTransactions(summary){
   openingForm.querySelector("button[type=submit]").disabled = !activeCurrencyContext.isOpen;
 
   const latestReconciliation = reconciliations
+    .filter(item => activeCurrencyContext.currencyPeriodId
+      ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+      : !item.currencyPeriodId)
     .slice()
     .sort((left, right)=>String(right.date).localeCompare(String(left.date)))[0];
   document.getElementById("fundReconciliationStatus").textContent =
