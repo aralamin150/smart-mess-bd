@@ -106,7 +106,8 @@ function actorFromSnapshot(
   const membership = membershipSnapshot?.exists ? membershipSnapshot.data() : null;
   const actor = membership ? { ...profile, ...membership, uid } : profile;
   const hasLegacyMembership = !membership && profile.messId === messId;
-  if ((!globalAdmin && !hasLegacyMembership && !membership) || !isActiveMembership(actor) ||
+  if ((!globalAdmin && !hasLegacyMembership && !membership) ||
+      !isActiveMembership(profile) || !isActiveMembership(actor) ||
       (!globalAdmin && (!isRole(actor.role) || !allowedRoles.includes(actor.role as Role)))) {
     throw new HttpsError("permission-denied", "The authenticated account is no longer authorized for this Mess.");
   }
@@ -160,6 +161,9 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
   }
   const profileSnapshot = await db.doc(`users/${uid}`).get();
   const profile = asProfile(profileSnapshot, uid);
+  if (!isActiveMembership(profile)) {
+    throw new HttpsError("permission-denied", "This account is inactive.");
+  }
   const membershipSnapshot = await db.collectionGroup("memberships")
     .where("uid", "==", uid)
     .limit(100)
