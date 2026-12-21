@@ -150,18 +150,20 @@ service cloud.firestore {
         && timestamp.date(int(month[0:4]), int(month[5:7]), int(date[8:10])).day() == int(date[8:10]);
     }
 
+    function currencyPeriodMatches(messId, data) {
+      let period = get(
+        /databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)
+      );
+      return period != null
+        && period.data.messId == messId
+        && period.data.status == 'open'
+        && (!data.keys().hasAny(['currencyCode']) || period.data.currencyCode == data.currencyCode)
+        && (!data.keys().hasAny(['currencyVersion']) || period.data.sequence == data.currencyVersion);
+    }
+
     function currencyPeriodIsOpen(messId, data) {
-      let periodPath = data.currencyPeriodId is string
-        ? /databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)
-        : /databases/$(database)/documents/messes/$(messId)/currencyPeriods/__invalid__;
-      let period = get(periodPath);
       return !data.keys().hasAny(['currencyPeriodId'])
-        || data.currencyPeriodId is string
-          && period != null
-          && period.data.messId == messId
-          && period.data.status == 'open'
-          && (!data.keys().hasAny(['currencyCode']) || period.data.currencyCode == data.currencyCode)
-          && (!data.keys().hasAny(['currencyVersion']) || period.data.sequence == data.currencyVersion);
+        || (data.currencyPeriodId is string && currencyPeriodMatches(messId, data));
     }
 
     function accountingPeriodIsOpen(messId, data) {
