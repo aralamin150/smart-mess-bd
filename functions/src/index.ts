@@ -7,7 +7,8 @@ import {
   getFirestore,
   type DocumentReference,
   type DocumentSnapshot,
-  type QuerySnapshot
+  type QuerySnapshot,
+  type Transaction
 } from "firebase-admin/firestore";
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
@@ -404,19 +405,28 @@ function mapUnexpectedError(error: unknown, context: string): HttpsError {
   return new HttpsError("internal", "The secure backend operation could not be completed.");
 }
 
-function activeAdminCount(legacySnapshot: QuerySnapshot, membershipSnapshot: QuerySnapshot): number {
+async function activeAdminCount(
+  transaction: Transaction,
+  legacySnapshot: QuerySnapshot,
+  membershipSnapshot: QuerySnapshot
+): Promise<number> {
   const membershipIds = new Set(membershipSnapshot.docs.map((doc) => doc.id));
-  const active = new Set<string>();
+  const candidates = new Set<string>();
   for (const doc of membershipSnapshot.docs) {
     const data = doc.data();
-    if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
+    if (data.role === "admin" && isActiveMembership(data)) candidates.add(doc.id);
   }
   for (const doc of legacySnapshot.docs) {
     if (membershipIds.has(doc.id)) continue;
     const data = doc.data();
-    if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
+    if (data.role === "admin" && isActiveMembership(data)) candidates.add(doc.id);
   }
-  return active.size;
+  const profiles = await Promise.all(
+    [...candidates].map((uid) => transaction.get(db.doc(`users/${uid}`)))
+  );
+  return profiles.filter((profile) => profile.exists &&
+    ["active", "Active", undefined].includes(profile.data()?.status as string | undefined)
+  ).length;
 }
 
 function parseRoleRequest(data: Record<string, unknown>): {
@@ -815,7 +825,7 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
         target,
         targetMember,
         data,
-        activeAdminCount(legacyAdmins, messAdmins)
+        await activeAdminCount(transaction, legacyAdmins, messAdmins)
       );
       const before = {
         role: target.role,
@@ -915,7 +925,7 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         data.messId,
         data.targetUid,
         data.status,
-        activeAdminCount(legacyAdmins, messAdmins)
+        await activeAdminCount(transaction, legacyAdmins, messAdmins)
       );
       const auditRef = db.collection(`messes/${data.messId}/membershipAudit`).doc();
       const statusUpdate = {
