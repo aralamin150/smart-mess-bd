@@ -196,11 +196,15 @@ function mapUnexpectedError(error: unknown, context: string): HttpsError {
   return new HttpsError("internal", "The secure backend operation could not be completed.");
 }
 
-function activeAdminCount(snapshot: QuerySnapshot): number {
-  return snapshot.docs.filter((doc) => {
-    const data = doc.data();
-    return data.role === "admin" && isActiveMembership(data);
-  }).length;
+function activeAdminCount(...snapshots: QuerySnapshot[]): number {
+  const active = new Set<string>();
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (data.role === "admin" && isActiveMembership(data)) active.add(doc.id);
+    }
+  }
+  return active.size;
 }
 
 function parseRoleRequest(data: Record<string, unknown>): {
@@ -588,15 +592,16 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
         const targetMemberSnapshot = await transaction.get(targetMemberRef);
         if (targetMemberSnapshot.exists) targetMember = targetMemberSnapshot.data() as ProfileLike & { authUid?: string; accessStatus?: string };
       }
-      const admins = await transaction.get(
-        db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")
-      );
+      const [legacyAdmins, messAdmins] = await Promise.all([
+        transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")),
+        transaction.get(db.collection(`messes/${data.messId}/memberships`).where("role", "==", "admin"))
+      ]);
       const validated = validateRoleMutation(
         currentActor,
         target,
         targetMember,
         data,
-        activeAdminCount(admins)
+        activeAdminCount(legacyAdmins, messAdmins)
       );
       const before = {
         role: target.role,
@@ -673,7 +678,10 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
       }
       const targetRef = db.doc(`users/${data.targetUid}`);
       const targetSnapshot = await transaction.get(targetRef);
-      const admins = await transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin"));
+      const [legacyAdmins, messAdmins] = await Promise.all([
+        transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")),
+        transaction.get(db.collection(`messes/${data.messId}/memberships`).where("role", "==", "admin"))
+      ]);
       const target = asProfile(targetSnapshot, data.targetUid);
       const validated = validateStatusMutation(
         currentActor,
@@ -681,7 +689,7 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         data.messId,
         data.targetUid,
         data.status,
-        activeAdminCount(admins)
+        activeAdminCount(legacyAdmins, messAdmins)
       );
       const auditRef = db.collection(`messes/${data.messId}/membershipAudit`).doc();
       transaction.update(targetRef, {
