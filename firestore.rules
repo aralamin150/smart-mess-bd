@@ -151,15 +151,17 @@ service cloud.firestore {
     }
 
     function currencyPeriodIsOpen(messId, data) {
+      let periodPath = data.currencyPeriodId is string
+        ? /databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)
+        : /databases/$(database)/documents/messes/$(messId)/currencyPeriods/__invalid__;
+      let period = get(periodPath);
       return !data.keys().hasAny(['currencyPeriodId'])
         || data.currencyPeriodId is string
-          && exists(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId))
-          && get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.messId == messId
-          && get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.status == 'open'
-          && (!data.keys().hasAny(['currencyCode'])
-            || get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.currencyCode == data.currencyCode)
-          && (!data.keys().hasAny(['currencyVersion'])
-            || get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.sequence == data.currencyVersion);
+          && period != null
+          && period.data.messId == messId
+          && period.data.status == 'open'
+          && (!data.keys().hasAny(['currencyCode']) || period.data.currencyCode == data.currencyCode)
+          && (!data.keys().hasAny(['currencyVersion']) || period.data.sequence == data.currencyVersion);
     }
 
     function accountingPeriodIsOpen(messId, data) {
@@ -704,7 +706,8 @@ service cloud.firestore {
     }
 
     function isManagerExpenseAudit(messId, auditId) {
-      let actor = profile();
+      let membership = get(messMembershipPath(messId));
+      let actor = membership == null ? profile() : membership.data;
       return signedIn()
         && request.auth.token.email_verified == true
         && isActiveMessManager(actor, messId)
@@ -736,7 +739,8 @@ service cloud.firestore {
     }
 
     function isManagerFundAudit(messId) {
-      let actor = profile();
+      let membership = get(messMembershipPath(messId));
+      let actor = membership == null ? profile() : membership.data;
       return signedIn()
         && request.auth.token.email_verified == true
         && isActiveMessManager(actor, messId)
