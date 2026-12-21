@@ -788,7 +788,7 @@ service cloud.firestore {
           'fund_opening_balance', 'fund_member_deposit', 'fund_other_income',
           'fund_adjustment', 'fund_reconciliation_created',
           'fund_restore_transaction', 'fund_restore_reconciliation',
-          'fund_restore_deposit', 'legacy_deposit_edited', 'legacy_deposit_deleted'
+          'fund_restore_deposit', 'legacy_deposit_edited'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
