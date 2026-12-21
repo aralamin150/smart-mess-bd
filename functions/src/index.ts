@@ -198,6 +198,8 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
         : (profile.accountType ?? "user"),
       memberId: typeof membership.memberId === "string" ? membership.memberId
         : (profile.messId === messId && typeof profile.memberId === "string" ? profile.memberId : null),
+      invitationId: typeof membership.invitationId === "string" ? membership.invitationId
+        : (profile.messId === messId && typeof profile.invitationId === "string" ? profile.invitationId : null),
       permissions: Array.isArray(membership.permissions) ? membership.permissions : [],
       actionPermissions: Array.isArray(membership.actionPermissions) ? membership.actionPermissions : []
     }];
