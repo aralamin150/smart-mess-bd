@@ -134,13 +134,12 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
     reconciliation[collectionName]={count:snapshot.size,amountCents};
   }
   const totalRecords=Object.values(reconciliation).reduce((sum,item)=>sum+item.count,0);
-  const totalAmountCents=Object.values(reconciliation).reduce((sum,item)=>sum+item.amountCents,0);
   await db().runTransaction(async tx=>{
     const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
     if(!periodSnap.exists || periodSnap.data()?.status!=="closing") throw new HttpsError("aborted","Currency period close lock was lost.");
     const period=periodSnap.data()!;
     const summary={periodId,messId,currencyCode:period.currencyCode,currencySymbol:period.currencySymbol,
-      currencyVersion:period.sequence,counts:reconciliation,totalRecords,totalAmountCents,
+      currencyVersion:period.sequence,counts:reconciliation,totalRecords,
       reconciledAt:FieldValue.serverTimestamp(),reconciledBy:actor.uid};
     tx.update(periodRef,{status:"closed",endDate,closedAt:FieldValue.serverTimestamp(),closedBy:actor.uid,
       closedByName:actor.name,closeReason,reconciliation:summary});
@@ -148,10 +147,10 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
       tx.set(settingsRef,{activeCurrencyPeriodId:null,lastClosedCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     }
     tx.create(auditRef,{messId,periodId,action:"closed",actorUid:actor.uid,actorRole:actor.role,
-      reason:closeReason,before:{status:"closing"},after:{status:"closed",totalRecords,totalAmountCents},
+      reason:closeReason,before:{status:"closing"},after:{status:"closed",totalRecords,counts:reconciliation},
       createdAt:FieldValue.serverTimestamp()});
   });
-  return {periodId,status:"closed",totalRecords,totalAmountCents,reconciliation};
+  return {periodId,status:"closed",totalRecords,reconciliation};
 });
 
 export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
