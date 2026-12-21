@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import {
   collection,
   currentMessId,
+  getCurrentMessActor,
   doc,
   getDoc,
   getDocs,
@@ -104,11 +105,11 @@ async function requireManager(){
   const user = auth.currentUser || await authReady;
   if(!user) throw new Error("Sign in again before managing expenses.");
   const messId = currentMessId();
-  const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-  if(!profileSnapshot.exists() || !canManageExpenses(profileSnapshot.data(), messId)){
+  const actor = await getCurrentMessActor(db, user.uid);
+  if(!actor || !canManageExpenses(actor, messId)){
     throw new Error("Only an active Manager/Admin in this mess can manage expenses.");
   }
-  managerProfile = profileSnapshot.data();
+  managerProfile = actor;
   return messId;
 }
 
