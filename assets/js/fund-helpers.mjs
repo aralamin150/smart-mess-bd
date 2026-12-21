@@ -39,8 +39,9 @@ export function normalizeFundReference(value){
   return reference;
 }
 
-export function makeFundTransactionId(type, reference){
-  if(type === "opening_balance") return "opening_balance";
+export function makeFundTransactionId(type, reference, currencyPeriodId = null){
+  if(type === "opening_balance") return typeof currencyPeriodId === "string" && currencyPeriodId
+    ? `opening_balance__${currencyPeriodId}` : "opening_balance";
   if(type === "member_deposit" || type === "other_income"){
     return `${type}__${normalizeFundReference(reference).toLowerCase()}`;
   }
@@ -93,7 +94,7 @@ export function buildFundTransaction({
     throw new Error("Unsupported Fund transaction type.");
   }
   const transactionId = type === "opening_balance"
-    ? makeFundTransactionId(type)
+    ? makeFundTransactionId(type, null, currencyPeriodId)
     : makeFundTransactionId(
       type,
       ["member_deposit", "other_income"].includes(type)
@@ -210,7 +211,12 @@ function isValidTransaction(transaction){
     transaction.direction !== direction ||
     !Number.isSafeInteger(transaction.amountCents) ||
     transaction.amountCents < (transaction.type === "opening_balance" ? 0 : 1) ||
-    transaction.currency !== "BDT" ||
+    typeof (transaction.currencyCode ?? transaction.currency) !== "string" ||
+    !/^[A-Z]{3}$/.test(transaction.currencyCode ?? transaction.currency) ||
+    transaction.currency !== (transaction.currencyCode ?? transaction.currency) ||
+    (transaction.currencyCode !== undefined && (typeof transaction.currencySymbol !== "string" || !transaction.currencySymbol.trim() || !Number.isSafeInteger(transaction.currencyVersion) || transaction.currencyVersion < 1)) ||
+    (transaction.currencyPeriodId !== undefined && (typeof transaction.currencyPeriodId !== "string" || !transaction.currencyPeriodId)) ||
+    ((transaction.currencyCode ?? transaction.currency) !== "BDT" && !transaction.currencyPeriodId) ||
     !isValidDate(transaction.date) ||
     transaction.status !== "verified" ||
     transaction.confirmedActual !== true ||
@@ -236,7 +242,7 @@ function isValidTransaction(transaction){
     return false;
   }
   if(transaction.type === "opening_balance"){
-    return transaction.transactionId === "opening_balance" &&
+    return transaction.transactionId === makeFundTransactionId("opening_balance", null, transaction.currencyPeriodId || null) &&
       transaction.reference === "OPENING_BALANCE" &&
       !transaction.relatedRecordId &&
       !transaction.relatedType;
@@ -279,6 +285,8 @@ export function summarizeFundLedger(transactions){
   }
   const ids = new Set();
   let ledgerMessId = null;
+  let ledgerCurrencyCode = null;
+  let ledgerCurrencyPeriodId = null;
   let openingBalanceCents = null;
   let inflowsCents = 0;
   let outflowsCents = 0;
@@ -304,7 +312,16 @@ export function summarizeFundLedger(transactions){
         balanceCents: null
       };
     }
+    const currencyCode = transaction.currencyCode ?? transaction.currency ?? "BDT";
+    const periodId = transaction.currencyPeriodId ?? null;
+    if((ledgerCurrencyCode !== null && currencyCode !== ledgerCurrencyCode) ||
+      (ledgerCurrencyPeriodId !== null && periodId !== ledgerCurrencyPeriodId) ||
+      (ledgerCurrencyPeriodId === null && periodId !== null && ledgerCurrencyCode !== null)){
+      return { verified:false, reason:"mixed_currency_period", openingBalanceCents:null, inflowsCents:null, outflowsCents:null, balanceCents:null };
+    }
     ledgerMessId = transaction.messId;
+    ledgerCurrencyCode = currencyCode;
+    ledgerCurrencyPeriodId = periodId;
     if(transaction.type === "opening_balance" && openingBalanceCents !== null){
       return {
         verified: false,
@@ -463,9 +480,9 @@ export function validateFundDepositMember(member, messId){
   return { id: member.id, name: member.name.trim() };
 }
 
-export function formatFundMoney(cents){
+export function formatFundMoney(cents, symbol = "৳"){
   if(!Number.isSafeInteger(cents)){
     throw new Error("Invalid Fund amount.");
   }
-  return `${(cents / 100).toFixed(2)} ৳`;
+  return `${(cents / 100).toFixed(2)} ${symbol || "৳"}`;
 }
