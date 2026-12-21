@@ -28,7 +28,6 @@ import {
   formatCents
 } from "./meal-helpers.mjs";
 import { canManageFund, summarizeFundLedger, formatFundMoney } from "./fund-helpers.mjs";
-import { listMyMessMemberships } from "./backend-client.js";
 
 let dashboardRefreshTimer = null;
 let dashboardAuthGeneration = 0;
@@ -1054,16 +1053,27 @@ try{
     return;
   }
 
-  const memberships = await listMyMessMemberships();
+  // Spark-plan compatible account resolution:
+  // Cloud Functions are unavailable on Firebase Spark. Legacy/single-Mess
+  // accounts are resolved from the authenticated user's own profile document.
+  // Do not call listMyMessMemberships() here: that callable would leave the
+  // dashboard permanently pending on projects that cannot deploy Functions.
   if(!isCurrentDashboardUser(generation, user.uid)) return;
-  if(!Array.isArray(memberships) || memberships.length === 0){
-    throw new Error('No active Mess membership was found for this account.');
+  const selectedMessId = profile.messId;
+  if(typeof selectedMessId !== 'string' || !selectedMessId.trim()){
+    throw new Error('এই অ্যাকাউন্টের সঙ্গে কোনো মেস যুক্ত নেই।');
   }
-  const requestedMessId = sessionStorage.getItem('messId') || localStorage.getItem('messId') || profile.messId;
-  const selectedMembership = memberships.find(item => item.messId === requestedMessId) || memberships[0];
-  if(!selectedMembership || typeof selectedMembership.messId !== 'string'){
-    throw new Error('The selected Mess membership could not be verified.');
+  if(!['admin', 'manager', 'viewer', 'member'].includes(profile.role)){
+    throw new Error('এই অ্যাকাউন্টের Mess role যাচাই করা যায়নি।');
   }
+  const selectedMembership = {
+    messId: selectedMessId,
+    messName: profile.messName || profile.name || 'My Mess',
+    role: profile.role,
+    status: profile.status || 'active',
+    ...(profile.memberId ? { memberId: profile.memberId } : {})
+  };
+  const memberships = [selectedMembership];
   const selectedMessId = selectedMembership.messId;
   if(selectedMembership.role === "viewer" && typeof selectedMembership.memberId === "string"){
     sessionStorage.setItem("messId", selectedMessId);
