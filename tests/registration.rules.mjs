@@ -73,6 +73,7 @@ async function importBrowserModule(file){
   const local = source
     .replaceAll("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js", import.meta.resolve("firebase/auth"))
     .replaceAll("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js", import.meta.resolve("firebase/firestore"))
+    .replaceAll("https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js", import.meta.resolve("firebase/functions"))
     .replaceAll("./auth-flow-helpers.mjs", new URL("../assets/js/auth-flow-helpers.mjs", import.meta.url).href);
   return import(`data:text/javascript;base64,${Buffer.from(local).toString("base64")}`);
 }
