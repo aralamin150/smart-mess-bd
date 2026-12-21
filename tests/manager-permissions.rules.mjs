@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { deleteDoc, doc, setDoc, updateDoc } from "firebase/firestore";
+import { deleteDoc, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 
 const projectId = "demo-smart-mess-manager-permissions";
 let env;
@@ -50,4 +50,39 @@ test("Manager CRUD overrides are enforced by Firestore Rules while legacy defaul
   await assertFails(setDoc(doc(s.manager, `messes/${s.messId}/userPermissions/legacy-manager`), {
     messId:s.messId, uid:"legacy-manager", permissions:[], updatedBy:"manager"
   }));
+});
+
+
+test("secondary Mess membership grants only that tenant role and inactive membership blocks legacy fallback", async()=>{
+  const primaryId = `primary-${randomUUID().replaceAll("-", "")}`;
+  const secondaryId = `secondary-${randomUUID().replaceAll("-", "")}`;
+  const inactiveId = `inactive-${randomUUID().replaceAll("-", "")}`;
+  await env.withSecurityRulesDisabled(async context=>{
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, "users/multi"), { messId:primaryId, role:"manager", status:"active" }),
+      setDoc(doc(db, `messes/${primaryId}`), { ownerUid:"primary-owner" }),
+      setDoc(doc(db, `messes/${secondaryId}`), { ownerUid:"secondary-owner" }),
+      setDoc(doc(db, `messes/${secondaryId}/memberships/multi`), {
+        uid:"multi", messId:secondaryId, role:"manager", status:"active", actionPermissions:[]
+      }),
+      setDoc(doc(db, "users/inactive"), { messId:inactiveId, role:"manager", status:"active" }),
+      setDoc(doc(db, `messes/${inactiveId}`), { ownerUid:"inactive-owner" }),
+      setDoc(doc(db, `messes/${inactiveId}/memberships/inactive`), {
+        uid:"inactive", messId:inactiveId, role:"manager", status:"disabled", actionPermissions:[]
+      }),
+      setDoc(doc(db, `messes/${secondaryId}/menus/existing`), { day:"Sunday" })
+    ]);
+  });
+  const multiDb = env.authenticatedContext("multi", {
+    email:"multi@example.test", email_verified:true
+  }).firestore();
+  const inactiveDb = env.authenticatedContext("inactive", {
+    email:"inactive@example.test", email_verified:true
+  }).firestore();
+
+  await assertSucceeds(setDoc(doc(multiDb, `messes/${secondaryId}/menus/allowed`), { day:"Monday" }));
+  await assertFails(setDoc(doc(multiDb, `messes/${primaryId}/menus/not-a-member`), { day:"Tuesday" }));
+  await assertFails(getDoc(doc(inactiveDb, `messes/${inactiveId}/menus/existing`)));
+  await assertFails(setDoc(doc(inactiveDb, `messes/${inactiveId}/menus/blocked`), { day:"Wednesday" }));
 });
