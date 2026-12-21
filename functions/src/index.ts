@@ -242,6 +242,107 @@ export const listMessAccounts = onCall(CALLABLE_OPTIONS, async (request) => {
   });
 });
 
+export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => {
+  const uid = requestUid(request);
+  if (request.auth?.token.email_verified !== true) {
+    throw new HttpsError("permission-denied", "Verify your email before accepting a Mess invitation.");
+  }
+  const data = request.data as Record<string, unknown>;
+  const messId = assertDocumentId(data.messId, "messId");
+  const invitationId = assertDocumentId(data.invitationId, "invitationId");
+  const email = normalizeEmail(String(request.auth.token.email ?? ""));
+  if (!email) throw new HttpsError("permission-denied", "A verified account email is required.");
+  const invitationRef = db.doc(`messes/${messId}/invitations/${email}`);
+  const memberRef = db.doc(`messes/${messId}/members/${assertDocumentId(data.memberId, "memberId")}`);
+  const profileRef = db.doc(`users/${uid}`);
+  const membershipRef = db.doc(`messes/${messId}/memberships/${uid}`);
+  const messRef = db.doc(`messes/${messId}`);
+  const auditRef = db.collection(`messes/${messId}/membershipAudit`).doc();
+  return db.runTransaction(async (transaction) => {
+    const [invitationSnapshot, memberSnapshot, profileSnapshot, membershipSnapshot, messSnapshot] = await Promise.all([
+      transaction.get(invitationRef), transaction.get(memberRef), transaction.get(profileRef),
+      transaction.get(membershipRef), transaction.get(messRef)
+    ]);
+    if (!messSnapshot.exists || typeof messSnapshot.data()?.ownerUid !== "string") {
+      throw new HttpsError("not-found", "Mess not found.");
+    }
+    if (!invitationSnapshot.exists || !memberSnapshot.exists) {
+      throw new HttpsError("not-found", "Invitation or member record not found.");
+    }
+    const invitation = invitationSnapshot.data()!;
+    const member = memberSnapshot.data()!;
+    if (invitation.invitationId !== invitationId || invitation.messId !== messId ||
+        normalizeEmail(String(invitation.email ?? "")) !== email || invitation.status !== "pending") {
+      throw new HttpsError("failed-precondition", "Invitation is invalid, replaced, or no longer pending.");
+    }
+    if (member.status !== "Active" || member.accessStatus !== "pending" ||
+        member.invitationId !== invitationId || normalizeEmail(String(member.invitationEmail ?? "")) !== email ||
+        member.authUid) {
+      throw new HttpsError("failed-precondition", "This membership is no longer eligible for acceptance.");
+    }
+    if (membershipSnapshot.exists) {
+      throw new HttpsError("already-exists", "This account already has a membership in the selected Mess.");
+    }
+    const existingProfile = profileSnapshot.exists ? profileSnapshot.data()! : null;
+    if (existingProfile && (
+      normalizeEmail(String(existingProfile.email ?? "")) !== email ||
+      !["active", "Active", undefined].includes(existingProfile.status)
+    )) {
+      throw new HttpsError("failed-precondition", "The existing account cannot accept this invitation.");
+    }
+    if (!existingProfile) {
+      transaction.create(profileRef, {
+        username: member.name,
+        email,
+        role: "viewer",
+        accountType: "mess_member",
+        messId,
+        memberId: memberRef.id,
+        invitationId,
+        invitationEmail: email,
+        status: "active",
+        createdAt: FieldValue.serverTimestamp()
+      });
+    }
+    transaction.create(membershipRef, {
+      uid,
+      messId,
+      role: "viewer",
+      accountType: "mess_member",
+      memberId: memberRef.id,
+      status: "active",
+      permissions: [],
+      actionPermissions: [],
+      invitationId,
+      joinedAt: FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp()
+    });
+    transaction.update(invitationRef, {
+      status: "accepted",
+      acceptedUid: uid,
+      acceptedAt: FieldValue.serverTimestamp()
+    });
+    transaction.update(memberRef, {
+      authUid: uid,
+      accessStatus: "active",
+      acceptedAt: FieldValue.serverTimestamp()
+    });
+    transaction.create(auditRef, {
+      messId,
+      actorUid: uid,
+      actorRole: "viewer",
+      targetMemberId: memberRef.id,
+      targetUid: uid,
+      targetInvitationId: invitationId,
+      action: "invitation_accepted",
+      beforeStatus: "pending",
+      afterStatus: "active",
+      createdAt: FieldValue.serverTimestamp()
+    });
+    return { messId, memberId: memberRef.id, role: "viewer", status: "active" };
+  });
+});
+
 function hashValue(value: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify(canonicalize(value)))
