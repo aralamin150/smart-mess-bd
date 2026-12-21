@@ -198,6 +198,48 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
   });
 });
 
+export const listMessAccounts = onCall(CALLABLE_OPTIONS, async (request) => {
+  const messId = assertDocumentId(
+    (request.data as Record<string, unknown> | undefined)?.messId,
+    "messId"
+  );
+  await requireActor(request, messId, ["admin"]);
+  const [membershipSnapshot, legacySnapshot] = await Promise.all([
+    db.collection(`messes/${messId}/memberships`).limit(200).get(),
+    db.collection("users").where("messId", "==", messId).limit(200).get()
+  ]);
+  const membershipByUid = new Map(
+    membershipSnapshot.docs.map((item) => [item.id, item.data()])
+  );
+  const uids = [...new Set([
+    ...membershipSnapshot.docs.map((item) => item.id),
+    ...legacySnapshot.docs.map((item) => item.id)
+  ])].slice(0, 200);
+  const profileSnapshots = uids.length
+    ? await db.getAll(...uids.map((uid) => db.doc(`users/${uid}`)))
+    : [];
+  return profileSnapshots.flatMap((snapshot, index) => {
+    const uid = uids[index];
+    const profile = snapshot.data();
+    const membership = membershipByUid.get(uid);
+    if (!profile || (!membership && profile.messId !== messId)) return [];
+    const account = membership ? { ...profile, ...membership } : profile;
+    const actionPermissions = Array.isArray(account.actionPermissions)
+      ? account.actionPermissions
+      : [];
+    return [{
+      uid,
+      username: String(account.username ?? account.name ?? ""),
+      email: String(account.email ?? ""),
+      role: isRole(account.role) ? account.role : "viewer",
+      status: String(account.status ?? "active"),
+      accountType: String(account.accountType ?? "user"),
+      memberId: typeof account.memberId === "string" ? account.memberId : null,
+      actionPermissions
+    }];
+  });
+});
+
 function hashValue(value: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify(canonicalize(value)))
