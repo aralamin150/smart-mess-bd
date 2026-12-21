@@ -433,15 +433,30 @@ service cloud.firestore {
         && request.auth.token.globalAdmin == true;
     }
 
+    function messMembershipPath(messId) {
+      return /databases/$(database)/documents/messes/$(messId)/memberships/$(request.auth.uid);
+    }
+
+    function hasActiveMessMembership(messId) {
+      return signedIn()
+        && exists(messMembershipPath(messId))
+        && get(messMembershipPath(messId)).data.messId == messId
+        && get(messMembershipPath(messId)).data.get('status', 'active') in ['active', 'Active']
+        && get(messMembershipPath(messId)).data.role in ['admin', 'manager', 'viewer'];
+    }
+
     function belongsToMess(messId) {
-      return activeProfile() && (isGlobalAdmin() || profile().messId == messId);
+      return activeProfile()
+        && (isGlobalAdmin() || profile().messId == messId || hasActiveMessMembership(messId));
     }
 
     function canManageMess(messId) {
       return isGlobalAdmin()
         || signedIn()
           && request.auth.token.email_verified == true
-          && isActiveMessManager(profile(), messId);
+          && (isActiveMessManager(profile(), messId)
+            || exists(messMembershipPath(messId))
+              && isActiveMessManager(get(messMembershipPath(messId)).data, messId));
     }
 
     function isActiveMessManager(actor, messId) {
@@ -482,9 +497,10 @@ service cloud.firestore {
       return isGlobalAdmin()
         || signedIn()
           && request.auth.token.email_verified == true
-          && actor is map
-          && actor.role == 'admin'
-          && isActiveMessManager(actor, messId);
+          && (actor is map && actor.role == 'admin' && isActiveMessManager(actor, messId)
+            || exists(messMembershipPath(messId))
+              && get(messMembershipPath(messId)).data.role == 'admin'
+              && isActiveMessManager(get(messMembershipPath(messId)).data, messId));
     }
 
     function invitationPath(messId, email) {
@@ -2437,6 +2453,14 @@ service cloud.firestore {
           && request.resource.data.message == resource.data.message
           && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if false;
+      }
+
+      // Per-Mess role and access state. Membership records are server-managed.
+      match /memberships/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid && belongsToMess(messId)
+          || canManageMess(messId);
+        allow list: if canManageMess(messId);
+        allow create, update, delete: if false;
       }
 
       match /members/{memberId} {
