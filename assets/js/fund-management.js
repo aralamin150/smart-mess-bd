@@ -112,9 +112,12 @@ function expenseAuditSnapshot(expense){
   };
 }
 
-let activeCurrencyContext = { currencyPeriodId:null, currencyCode:"BDT", currencySymbol:"৳", currencyVersion:1 };
+let activeCurrencyContext = { currencyPeriodId:null, currencyCode:"BDT", currencySymbol:"৳", currencyVersion:1, isOpen:true };
 
 function createTxRecord(options){
+  if(!activeCurrencyContext.isOpen){
+    throw new Error("The Currency Period is closed. Open a new period before recording Fund transactions.");
+  }
   return buildFundTransaction({
     ...activeCurrencyContext,
     ...options,
@@ -275,8 +278,10 @@ function renderTransactions(summary){
       : latestReconciliation.differenceCents === 0
         ? `Last reconciliation matched on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy}. ${latestReconciliation.note}`
         : `Last reconciliation on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy} differed by ${formatFundMoney(Math.abs(latestReconciliation.differenceCents),latestReconciliation.currencySymbol || activeCurrencyContext.currencySymbol)}; ${latestReconciliation.adjustmentTransactionId ? `adjustment ${latestReconciliation.adjustmentTransactionId}` : "no adjustment was recorded"}. ${latestReconciliation.note}`;
-  showStatus(summary.verified
-    ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)}`
+  showStatus(!activeCurrencyContext.isOpen
+    ? `Currency Period closed — read-only balance: ${summary.verified ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol) : "Unavailable"}.`
+    : summary.verified
+      ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)}`
     : summary.reason === "opening_balance_required"
       ? "Opening Balance: Unverified. Fund Balance: Unavailable — Opening Balance Required."
       : `Fund balance unavailable: ${summary.reason}.`);
@@ -405,10 +410,12 @@ async function loadFund(){
     ]);
     const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
     activeCurrencyContext = {
-      currencyPeriodId: preferences.activeCurrencyPeriodId || null,
+      currencyPeriodId: preferences.activeCurrencyPeriodId || preferences.lastClosedCurrencyPeriodId || null,
       currencyCode: preferences.currencyCode || "BDT",
       currencySymbol: preferences.currency || "৳",
-      currencyVersion: Number.isSafeInteger(preferences.currencyVersion) ? preferences.currencyVersion : 1
+      currencyVersion: Number.isSafeInteger(preferences.currencyVersion) ? preferences.currencyVersion : 1,
+      isOpen: Boolean(preferences.activeCurrencyPeriodId) ||
+        (!preferences.lastClosedCurrencyPeriodId && (!Number.isSafeInteger(preferences.currencyVersion) || preferences.currencyVersion <= 1))
     };
     transactions = transactionSnapshot.docs.map((item)=>item.data());
     ledgerTransactions = transactions.filter(item => activeCurrencyContext.currencyPeriodId
