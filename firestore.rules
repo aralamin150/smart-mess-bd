@@ -2614,14 +2614,8 @@ service cloud.firestore {
           && fundAuditMatches(
             messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
           );
-        // Financial history is never deletable by a Manager.
-        allow delete: if isAdminOf(messId)
-          && accountingPeriodIsOpen(messId, resource.data)
-          && currencyPeriodIsOpen(messId, resource.data)
-          && !resource.data.keys().hasAny(['fundTransactionId'])
-          && fundAuditMatches(
-            messId, 'legacy-deposit-delete-' + depositId, depositId, 'legacy_deposit_deleted'
-          );
+        // Financial history is append-only. Corrections must use an audited adjustment.
+        allow delete: if false;
       }
 
       match /subscriptionPlans/{planId} {
