@@ -328,7 +328,12 @@ unsubscribeAuth = onAuthStateChanged(auth, async(user)=>{
     return;
   }
 
+  const preferredMessId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
   clearStoredAccount();
+  if(preferredMessId){
+    sessionStorage.setItem("messId", preferredMessId);
+    localStorage.setItem("messId", preferredMessId);
+  }
   try{
     await loadMemberDashboard(user, generation);
   }catch(error){
