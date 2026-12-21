@@ -879,14 +879,7 @@ title="Edit">
 
 </button>
 
-<button
-class="btn btn-danger btn-sm"
-onclick="deletePayment('${deposit.id}')"
-title="Delete">
 
-<i class="fas fa-trash"></i>
-
-</button>
 
 `
 
@@ -1018,56 +1011,6 @@ window.open(
 
 
 // ==========================
-// DELETE PAYMENT
-// ==========================
-async function deletePayment(id){
-  if(depositBusy) return;
-  if(!confirm("Delete this legacy deposit? Fund-linked deposits cannot be deleted.")) return;
-  try{
-    await requireFundManager();
-    const depositRef = doc(db, "deposits", id);
-    await runTransaction(db, async(transaction)=>{
-      const depositSnapshot = await transaction.get(depositRef);
-      if(!depositSnapshot.exists()) throw new Error("Deposit record not found.");
-      const deposit = depositSnapshot.data();
-      if(Object.hasOwn(deposit, "fundTransactionId")){
-        throw new Error("A Fund-linked deposit is immutable. Use an audited adjustment instead.");
-      }
-      const member = resolveLegacyMember(deposit);
-      if(!member) throw new Error("The member for this legacy deposit could not be resolved.");
-      const memberRef = doc(db, "members", member.id);
-      const memberSnapshot = await transaction.get(memberRef);
-      if(!memberSnapshot.exists()) throw new Error("Member record no longer exists.");
-      const balanceCents = parseFundAmountToCents(
-        String(memberSnapshot.data().advance || 0),
-        { allowZero:true }
-      );
-      const amountCents = parseFundAmountToCents(
-        String(deposit.amount),
-        { allowZero:true }
-      );
-      transaction.update(memberRef, {
-        advance:Math.max(0, balanceCents - amountCents) / 100
-      });
-      transaction.delete(depositRef);
-    });
-    alert("Legacy deposit deleted. No Fund transaction was changed.");
-    if(editDepositId === id){
-      editDepositId = null;
-      editedDeposit = null;
-      depositForm.reset();
-      document.getElementById("depositActualConfirmation").hidden = false;
-      document.getElementById("depositActualConfirmed").required = true;
-      depositForm.querySelector('button[type="submit"]').textContent = "Save Deposit";
-    }
-    await loadDeposits();
-  }catch(error){
-    console.error("Deposit deletion failed:", error);
-    alert(error.message || "Delete Failed");
-  }
-}
-
-// ==========================
 // GLOBAL
 // ==========================
 
@@ -1077,8 +1020,6 @@ viewReceipt;
 window.printReceipt =
 printReceipt;
 
-window.deletePayment =
-deletePayment;
 window.editDeposit = editDeposit;
 
 
