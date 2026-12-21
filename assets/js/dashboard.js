@@ -28,6 +28,7 @@ import {
   formatCents
 } from "./meal-helpers.mjs";
 import { canManageFund, summarizeFundLedger, formatFundMoney } from "./fund-helpers.mjs";
+import { listMyMessMemberships } from "./backend-client.js";
 
 let dashboardRefreshTimer = null;
 let dashboardAuthGeneration = 0;
@@ -1039,12 +1040,9 @@ try{
   }
 
   const profile = profileSnapshot.data();
-  dashboardProfile = profile;
   if(
     typeof profile.email !== 'string' ||
-    profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase() ||
-    typeof profile.messId !== 'string' ||
-    !profile.messId.trim()
+    profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase()
   ){
     throw new Error('Account profile does not match the signed-in account.');
   }
@@ -1061,11 +1059,46 @@ try{
     return;
   }
 
+  const memberships = await listMyMessMemberships();
+  if(!isCurrentDashboardUser(generation, user.uid)) return;
+  if(!Array.isArray(memberships) || memberships.length === 0){
+    throw new Error('No active Mess membership was found for this account.');
+  }
+  const requestedMessId = sessionStorage.getItem('messId') || localStorage.getItem('messId') || profile.messId;
+  const selectedMembership = memberships.find(item => item.messId === requestedMessId) || memberships[0];
+  if(!selectedMembership || typeof selectedMembership.messId !== 'string'){
+    throw new Error('The selected Mess membership could not be verified.');
+  }
+  const selectedMessId = selectedMembership.messId;
+  dashboardProfile = { ...profile, ...selectedMembership, uid: user.uid, messId: selectedMessId };
+  const switcherWrap = document.getElementById('messSwitcherWrap');
+  const switcher = document.getElementById('messSwitcher');
+  if(switcher && switcherWrap){
+    switcher.replaceChildren();
+    memberships.forEach(item=>{
+      const option = document.createElement('option');
+      option.value = item.messId;
+      option.textContent = `${item.messName} (${item.role})`;
+      option.selected = item.messId === selectedMessId;
+      switcher.appendChild(option);
+    });
+    switcherWrap.classList.toggle('d-none', memberships.length < 2);
+    switcher.onchange = ()=>{
+      const next = memberships.find(item => item.messId === switcher.value);
+      if(!next) return;
+      sessionStorage.setItem('messId', next.messId);
+      localStorage.setItem('messId', next.messId);
+      sessionStorage.setItem('userRole', next.role);
+      localStorage.setItem('userRole', next.role);
+      window.location.reload();
+    };
+  }
+
   const storedAccount = {
-    userRole: profile.role,
-    userStatus: profile.status || 'active',
+    userRole: selectedMembership.role,
+    userStatus: selectedMembership.status || 'active',
     username: profile.username || user.email,
-    messId: profile.messId,
+    messId: selectedMessId,
     accountType: profile.accountType || 'user',
     ...(profile.memberId ? {memberId: profile.memberId} : {})
   };
@@ -1075,9 +1108,9 @@ try{
   });
 
   for(const id of ['usersMenu', 'settingsMenu', 'adminDashboardMenu']){
-    document.getElementById(id)?.classList.toggle('d-none', profile.role !== 'admin');
+    document.getElementById(id)?.classList.toggle('d-none', selectedMembership.role !== 'admin');
   }
-  document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', profile.role === 'member');
+  document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', selectedMembership.role === 'member');
 
   document.body.classList.remove('dashboard-auth-pending');
   loadDashboard();
