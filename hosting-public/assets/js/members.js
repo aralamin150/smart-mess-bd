@@ -1,6 +1,6 @@
-import { auth, db } from "../../firebase/firebase-config.js";
+import { auth, app, db, functionsRegion } from "../../firebase/firebase-config.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
@@ -9,6 +9,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   writeBatch,
   currentMessId
 } from "../../firebase/tenant-data.js";
@@ -85,6 +86,19 @@ function escapeHtml(value){
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+async function allocateMemberId(){
+  if(!auth.currentUser){
+    throw new Error("Sign in again before creating a member.");
+  }
+  const allocate = httpsCallable(getFunctions(app, functionsRegion), "allocateMemberId");
+  const result = await allocate({ messId: currentMessId() });
+  const memberId = result.data?.memberId;
+  if(typeof memberId !== "string" || !memberId.startsWith(`${currentMessId()}-U`)){
+    throw new Error("The server returned an invalid Member ID.");
+  }
+  return memberId;
 }
 
 function createId(){
@@ -192,7 +206,8 @@ async function createMember(memberData){
   const email = memberData.invitationEmail;
 
   if(!email){
-    await addDoc(collection(db, "members"), {
+    const memberId = await allocateMemberId();
+    await setDoc(doc(db, "members", memberId), {
       ...memberData,
       accessStatus: "unlinked",
       permissions: []
@@ -208,7 +223,7 @@ async function createMember(memberData){
     throw new Error("Sign in again before creating an invitation.");
   }
 
-  const memberRef = doc(db, "members", createId());
+  const memberRef = doc(db, "members", await allocateMemberId());
   const invitationRef = doc(db, "invitations", email);
   const existingInvitation = await getDoc(invitationRef);
   if(existingInvitation.exists()){
