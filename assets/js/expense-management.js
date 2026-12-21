@@ -438,7 +438,15 @@ function editPersonalExpense(expense){
   personalPanel.scrollIntoView({ behavior:"smooth", block:"start" });
 }
 
+function assertCurrencyPeriodWritable(){
+  if(!currentCurrencySettings.activeCurrencyPeriodId &&
+    (currentCurrencySettings.lastClosedCurrencyPeriodId || currentCurrencySettings.currencyVersion > 1)){
+    throw new Error("The Currency Period is closed. Open a new period before recording or changing expenses.");
+  }
+}
+
 async function writeExpense({ type, expense, action, changes, reason }){
+  assertCurrencyPeriodWritable();
   const id = expense.id;
   const collectionName = type === "fixed" ? "expenses" : "personalExpenses";
   const recordRef = doc(db, collectionName, id);
@@ -544,6 +552,7 @@ async function saveFixedExpense(event){
   button.disabled = true;
   try{
     const messId = await requireManager();
+    assertCurrencyPeriodWritable();
     if(activeFixedEdit){
       const existing = activeFixedEdit;
       const changes = {
