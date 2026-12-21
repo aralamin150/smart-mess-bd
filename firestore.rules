@@ -418,7 +418,7 @@ service cloud.firestore {
     }
 
     function activeProfile() {
-      let userProfile = get(profilePath(request.auth.uid)).data;
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
       return signedIn()
         && request.auth.token.email_verified == true
         && userProfile != null
@@ -448,8 +448,8 @@ service cloud.firestore {
     }
 
     function belongsToMess(messId) {
-      let userProfile = get(profilePath(request.auth.uid)).data;
-      let membership = get(messMembershipPath(messId));
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
       return signedIn()
         && request.auth.token.email_verified == true
         && userProfile != null
@@ -463,8 +463,8 @@ service cloud.firestore {
     }
 
     function canManageMess(messId) {
-      let membership = get(messMembershipPath(messId));
-      let userProfile = get(profilePath(request.auth.uid)).data;
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
       let actor = membership != null ? membership.data : userProfile;
       return isGlobalAdmin()
         || signedIn()
@@ -506,8 +506,8 @@ service cloud.firestore {
     }
 
     function isAdminOf(messId) {
-      let membership = get(messMembershipPath(messId));
-      let userProfile = get(profilePath(request.auth.uid)).data;
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
       let actor = membership != null ? membership.data : userProfile;
       return isGlobalAdmin()
         || signedIn()
