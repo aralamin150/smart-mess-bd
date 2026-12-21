@@ -660,11 +660,12 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
     return await db.runTransaction(async (transaction) => {
       const operationRef = idempotencyRef(data.messId, "setUserStatus", data.idempotencyKey);
       const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const actorMembershipSnapshot = await transaction.get(db.doc(`messes/${data.messId}/memberships/${actor.uid}`));
       const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request));
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, data.messId, ["admin", "manager"], isGlobalAdminRequest(request), actorMembershipSnapshot);
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another request.");
@@ -1060,11 +1061,12 @@ export const dryRunRecovery = onCall(CALLABLE_OPTIONS, async (request) => {
     const result = await db.runTransaction(async (transaction) => {
       const operationRef = idempotencyRef(actor.messId, "dryRunRecovery", data.idempotencyKey);
       const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const actorMembershipSnapshot = await transaction.get(db.doc(`messes/${actor.messId}/memberships/${actor.uid}`));
       const tenantSnapshot = await transaction.get(db.doc(`messes/${actor.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
       }
-      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, actor.messId, ["admin", "manager"], isGlobalAdminRequest(request));
+      const currentActor = actorFromSnapshot(actorSnapshot, actor.uid, actor.messId, ["admin", "manager"], isGlobalAdminRequest(request), actorMembershipSnapshot);
       const operationSnapshot = await transaction.get(operationRef);
       if (operationSnapshot.exists) {
         if (operationSnapshot.data()?.requestHash !== requestHash) throw new HttpsError("already-exists", "The idempotency key was already used for another recovery.");
