@@ -1,7 +1,6 @@
 import { auth, app, db, functionsRegion } from "../../firebase/firebase-config.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
