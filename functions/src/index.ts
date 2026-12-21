@@ -248,7 +248,7 @@ export const listMessAccounts = onCall(CALLABLE_OPTIONS, async (request) => {
       username: String(account.username ?? account.name ?? ""),
       email: String(account.email ?? ""),
       role: isRole(account.role) ? account.role : "viewer",
-      status: String(account.status ?? "active"),
+      status: ["active", "Active", undefined].includes(profile.status) ? String(account.status ?? "active") : String(profile.status),
       accountType: String(account.accountType ?? "user"),
       memberId: typeof account.memberId === "string" ? account.memberId : null,
       actionPermissions
