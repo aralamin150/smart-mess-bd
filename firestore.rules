@@ -150,6 +150,18 @@ service cloud.firestore {
         && timestamp.date(int(month[0:4]), int(month[5:7]), int(date[8:10])).day() == int(date[8:10]);
     }
 
+    function currencyPeriodIsOpen(messId, data) {
+      return !data.keys().hasAny(['currencyPeriodId'])
+        || data.currencyPeriodId is string
+          && exists(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId))
+          && get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.messId == messId
+          && get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.status == 'open'
+          && (!data.keys().hasAny(['currencyCode'])
+            || get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.currencyCode == data.currencyCode)
+          && (!data.keys().hasAny(['currencyVersion'])
+            || get(/databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)).data.sequence == data.currencyVersion);
+    }
+
     function accountingPeriodIsOpen(messId, data) {
       let month = data.get('month', data.get('billingMonth',
         data.get('date', '') is string && data.get('date', '').size() == 10
@@ -2305,12 +2317,15 @@ service cloud.firestore {
           && canReadMessCollection(messId, 'expenses');
         allow create: if managerHasActionPermission(messId, 'expenses.create')
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (isLegacyExpenseRecord(request.resource.data)
             || (request.resource.data.expenseType == 'fixed'
               && createFixedExpenseIsAudited(messId, expenseId, request.resource.data)));
         allow update: if managerHasActionPermission(messId, 'expenses.update')
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (request.resource.data.get('fundPaymentStatus', 'unpaid') == 'paid'
             ? (isLegacyExpenseRecord(resource.data)
               ? updateMarketExpenseFundPayment(messId, expenseId)
@@ -2352,11 +2367,14 @@ service cloud.firestore {
         allow read: if canManageMess(messId);
         allow create: if managerHasActionPermission(messId, 'personalExpenses.create')
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (createPersonalExpenseIsAudited(messId, expenseId, request.resource.data)
             || restorePersonalExpenseIsAudited(messId, expenseId, request.resource.data));
         allow update: if managerHasActionPermission(messId, 'personalExpenses.update')
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (updatePersonalExpenseIsAudited(messId, expenseId)
             || updatePersonalExpenseForFund(messId, expenseId));
         allow delete: if false;
@@ -2488,7 +2506,7 @@ service cloud.firestore {
           messId,
           transactionId,
           request.resource.data
-        );
+        ) && currencyPeriodIsOpen(messId, request.resource.data);
         allow update, delete: if false;
       }
 
@@ -2498,7 +2516,7 @@ service cloud.firestore {
           messId,
           reconciliationId,
           request.resource.data
-        );
+        ) && currencyPeriodIsOpen(messId, request.resource.data);
         allow update, delete: if false;
       }
 
@@ -2509,7 +2527,8 @@ service cloud.firestore {
           messId,
           depositId,
           request.resource.data
-        ) && accountingPeriodIsOpen(messId, request.resource.data);
+        ) && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data);
         // Legacy deposit corrections are restricted to Admin; new deposits remain available to Managers.
         allow update: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
