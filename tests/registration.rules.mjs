@@ -26,6 +26,48 @@ function parseLoopback(name){
   return [match[1], Number(match[2])];
 }
 
+async function legacyRegistrationProvision(db, user, details){
+  const profileRef = doc(db, "users", user.uid);
+  const messRef = doc(db, "messes", user.uid);
+  const settingsRef = doc(messRef, "settings", "mess_settings");
+  async function readExisting(read){
+    const current = (await read(profileRef)).data();
+    if(!current) return null;
+    if(typeof current.email !== "string"
+      || current.email.trim().toLowerCase() !== user.email.trim().toLowerCase()
+      || current.role !== "manager"
+      || current.accountType !== "mess_manager"
+      || current.messId !== user.uid
+      || !["active", "Active"].includes(current.status)){
+      throw new Error("This account already has a different profile.");
+    }
+    if(user.emailVerified){
+      const [mess, settings] = await Promise.all([read(messRef), read(settingsRef)]);
+      if(!mess.exists() || mess.data().ownerUid !== user.uid || !settings.exists()){
+        throw new Error("Existing registration is incomplete.");
+      }
+    }
+    return { created: false };
+  }
+  try{
+    return await runTransaction(db, async(transaction)=>{
+      const existing = await readExisting(ref=>transaction.get(ref));
+      if(existing) return existing;
+      const records = planManagerRegistrationRecords(user, details);
+      transaction.set(profileRef, records[0].data);
+      transaction.set(messRef, records[1].data);
+      transaction.set(settingsRef, records[2].data);
+      return { created: true };
+    });
+  }catch(error){
+    if(error.code){
+      const existing = await readExisting(getDocFromServer).catch(()=>null);
+      if(existing) return existing;
+    }
+    throw error;
+  }
+}
+
 async function importBrowserModule(file){
   const source = await readFile(new URL(`../assets/js/${file}`, import.meta.url), "utf8");
   const local = source
@@ -43,7 +85,11 @@ before(async()=>{
     projectId,
     firestore: { host: firestoreHost[0], port: firestoreHost[1], rules }
   });
-  ({ registerMessManager } = await importBrowserModule("manager-registration.js"));
+  const registrationModule = await importBrowserModule("manager-registration.js");
+  registerMessManager = (auth, db, details)=>registrationModule.registerMessManager(auth, db, details, {
+    deferProvisioningUntilVerified: false,
+    ensureRecords: (user)=>legacyRegistrationProvision(db, user, details)
+  });
   ({ loadOrLinkProfile } = await importBrowserModule("legacy-account-link.js"));
 });
 
