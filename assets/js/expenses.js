@@ -17,6 +17,7 @@ getDocs,
 getDocsFromServer,
 getDoc,
 doc,
+getCurrentMessActor,
 runTransaction,
 serverTimestamp,
 currentMessId
@@ -139,7 +140,7 @@ async function requireMarketManager(){
   const user = auth.currentUser;
   const messId = currentMessId();
   const profile = user?.emailVerified
-    ? (await getDoc(doc(db, "users", user.uid))).data()
+    ? await getCurrentMessActor(db, user.uid)
     : null;
   if(!canManageExpenses(profile, messId)){
     throw new Error("Only an active Manager/Admin in this mess can manage Bazaar bills.");
