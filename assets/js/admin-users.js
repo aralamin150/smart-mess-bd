@@ -1,7 +1,7 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, getDocs, limit, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { doc, getDoc, tenantCollection } from "../../firebase/tenant-data.js";
+import { doc, getDoc, tenantCollection, getCurrentMessActor, currentMessId } from "../../firebase/tenant-data.js";
 import { manageRole, setUserStatus, setUserActionPermissions, newRequestKey } from "./backend-client.js";
 
 const state = document.getElementById("usersState");
@@ -302,18 +302,19 @@ onAuthStateChanged(auth, async user => {
     await user.reload();
     if (auth.currentUser?.uid !== user.uid || !user.emailVerified) throw new Error("A verified email is required.");
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-    if (!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
+    if (!profileSnapshot.exists()) throw new Error("Your account profile could not be verified.");
     const profile = profileSnapshot.data();
     const tokenResult = await user.getIdTokenResult(true);
     const globalAdmin = tokenResult.claims.globalAdmin === true;
+    const actor = globalAdmin ? profile : await getCurrentMessActor(db, user.uid);
     if(globalAdmin){
       document.querySelectorAll('[id="adminDashboardMenu"]').forEach((item)=>item.classList.remove("d-none"));
       sessionStorage.setItem("userRole","admin");
     }
-    if (!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) {
+    if (!globalAdmin && (!actor || actor.role !== "admin" || !["active", "Active", undefined].includes(actor.status))) {
       throw new Error("This page is restricted to an active Mess Admin.");
     }
-    messId = globalAdmin ? (sessionStorage.getItem("globalAdminMessId") || profile.messId) : profile.messId;
+    messId = globalAdmin ? (sessionStorage.getItem("globalAdminMessId") || profile.messId) : currentMessId();
     if (globalAdmin) { sessionStorage.setItem("messId", messId); sessionStorage.setItem("userRole", "admin"); }
     await loadAccounts();
     if (auth.currentUser?.uid !== user.uid) return;
