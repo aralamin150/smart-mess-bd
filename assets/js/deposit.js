@@ -543,7 +543,8 @@ if(depositForm){
         month:billingMonth,
         fundTransactionId:transactionId,
         currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
-        currencyVersion:currencyContext.currencyVersion,currencyPeriodId:currencyContext.currencyPeriodId,
+        currencyVersion:currencyContext.currencyVersion,
+        ...(currencyContext.currencyPeriodId ? {currencyPeriodId:currencyContext.currencyPeriodId} : {}),
         createdBy:user.uid,
         createdAt:serverTimestamp()
       };
