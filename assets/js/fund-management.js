@@ -268,6 +268,7 @@ function renderTransactions(summary){
       : "Unavailable";
   }
   openingForm.hidden = ledgerTransactions.some((item)=>item.type === "opening_balance");
+  openingForm.querySelector("button[type=submit]").disabled = !activeCurrencyContext.isOpen;
 
   const latestReconciliation = reconciliations
     .slice()
@@ -287,8 +288,8 @@ function renderTransactions(summary){
       : `Fund balance unavailable: ${summary.reason}.`);
 
   const hasOpeningBalance = summary.verified;
-  incomeForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance;
-  reconciliationForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance;
+  incomeForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance || !activeCurrencyContext.isOpen;
+  reconciliationForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance || !activeCurrencyContext.isOpen;
   renderHistory();
   renderReconciliationHistory();
 }
@@ -303,9 +304,12 @@ function renderPaymentQueues(expenses, personalExpenses, summary){
   fixedTable.replaceChildren();
   marketTable.replaceChildren();
   personalTable.replaceChildren();
-  if(!summary.verified){
-    appendEmpty(fixedTable, "Verify an opening balance before recording payments.", 4);
-    appendEmpty(marketTable, "Verify an opening balance before recording payments.", 4);
+  if(!summary.verified || !activeCurrencyContext.isOpen){
+    const message = !activeCurrencyContext.isOpen
+      ? "Currency Period closed — payment actions are read-only."
+      : "Verify an opening balance before recording payments.";
+    appendEmpty(fixedTable, message, 4);
+    appendEmpty(marketTable, message, 4);
   }else{
     const fixed = expenses.filter((item)=>
       item.expenseType === "fixed" &&
