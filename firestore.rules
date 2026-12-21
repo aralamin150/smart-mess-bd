@@ -455,11 +455,11 @@ service cloud.firestore {
         && userProfile != null
         && userProfile.get('status', 'active') in ['active', 'Active']
         && (isGlobalAdmin()
-          || userProfile.messId == messId
           || (membership != null
-            && membership.data.messId == messId
-            && membership.data.get('status', 'active') in ['active', 'Active']
-            && membership.data.role in ['admin', 'manager', 'viewer']));
+            ? membership.data.messId == messId
+              && membership.data.get('status', 'active') in ['active', 'Active']
+              && membership.data.role in ['admin', 'manager', 'viewer']
+            : userProfile.messId == messId));
     }
 
     function canManageMess(messId) {
