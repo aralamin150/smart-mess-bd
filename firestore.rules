@@ -440,6 +440,11 @@ service cloud.firestore {
       return /databases/$(database)/documents/messes/$(messId)/memberships/$(request.auth.uid);
     }
 
+    function messActor(messId) {
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
+      return membership != null ? membership.data : (signedIn() ? profile() : null);
+    }
+
     function hasActiveMessMembership(messId) {
       let membership = get(messMembershipPath(messId));
       return signedIn()
@@ -465,20 +470,25 @@ service cloud.firestore {
     }
 
     function canManageMess(messId) {
-      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
-      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
-      let actor = membership != null ? membership.data : userProfile;
       return isGlobalAdmin()
         || signedIn()
           && request.auth.token.email_verified == true
-          && isActiveMessManager(actor, messId);
+          && isActiveMessManager(messActor(messId), messId);
     }
 
     function isActiveMessManager(actor, messId) {
+      let accountProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
       return actor is map
+        && accountProfile is map
         && actor.get('status', 'active') in ['active', 'Active']
         && actor.messId == messId
         && actor.role in ['admin', 'manager']
+        && accountProfile.get('status', 'active') in ['active', 'Active']
+        && (!accountProfile.keys().hasAny(['subscriptionStatus'])
+          || accountProfile.subscriptionStatus in ['active', 'trial', 'paid'])
+        && (!accountProfile.keys().hasAny(['subscriptionExpiresAt'])
+          || accountProfile.subscriptionExpiresAt is timestamp
+            && accountProfile.subscriptionExpiresAt >= request.time)
         && (!actor.keys().hasAny(['subscriptionStatus'])
           || actor.subscriptionStatus in ['active', 'trial', 'paid'])
         && (!actor.keys().hasAny(['subscriptionExpiresAt'])
@@ -508,9 +518,7 @@ service cloud.firestore {
     }
 
     function isAdminOf(messId) {
-      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
-      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
-      let actor = membership != null ? membership.data : userProfile;
+      let actor = messActor(messId);
       return isGlobalAdmin()
         || signedIn()
           && request.auth.token.email_verified == true
@@ -585,8 +593,7 @@ service cloud.firestore {
     }
 
     function managerHasActionPermission(messId, permission) {
-      let membership = get(messMembershipPath(messId));
-      let actor = membership != null ? membership.data : profile();
+      let actor = messActor(messId);
       let activeManager = isActiveMessManager(actor, messId);
       let actionPermissions = actor.get('actionPermissions', null);
       return isGlobalAdmin()
@@ -695,6 +702,7 @@ service cloud.firestore {
     }
 
     function isManagerMembershipAudit(messId) {
+      let actor = messActor(messId);
       return canManageMess(messId)
         && request.resource.data.keys().hasOnly([
           'messId', 'actorUid', 'actorRole', 'targetMemberId', 'targetUid',
@@ -703,7 +711,7 @@ service cloud.firestore {
         ])
         && request.resource.data.messId == messId
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.actorRole == profile().role
+        && request.resource.data.actorRole == actor.role
         && request.resource.data.action in [
           'invitation_created',
           'invitation_revoked',
@@ -719,8 +727,7 @@ service cloud.firestore {
     }
 
     function isManagerExpenseAudit(messId, auditId) {
-      let membership = get(messMembershipPath(messId));
-      let actor = membership != null ? membership.data : profile();
+      let actor = messActor(messId);
       return signedIn()
         && request.auth.token.email_verified == true
         && isActiveMessManager(actor, messId)
@@ -752,8 +759,7 @@ service cloud.firestore {
     }
 
     function isManagerFundAudit(messId) {
-      let membership = get(messMembershipPath(messId));
-      let actor = membership != null ? membership.data : profile();
+      let actor = messActor(messId);
       return signedIn()
         && request.auth.token.email_verified == true
         && isActiveMessManager(actor, messId)
@@ -1274,7 +1280,7 @@ service cloud.firestore {
     }
 
     function updateFixedExpenseIsAudited(messId, expenseId) {
-      let actor = profile();
+      let actor = messActor(messId);
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let isVoid = request.resource.data.status == 'void';
       let action = isVoid ? 'fixed_voided' : 'fixed_updated';
@@ -2668,9 +2674,9 @@ service cloud.firestore {
       match /monthlyCloses/{month} {
         allow read: if canManageMess(messId);
         allow create: if signedIn() && request.auth.token.email_verified == true
-          && validMonthlyCloseStateCreate(messId, month, profile());
+          && validMonthlyCloseStateCreate(messId, month, messActor(messId));
         allow update: if signedIn() && request.auth.token.email_verified == true
-          && validMonthlyCloseStateUpdate(messId, month, profile());
+          && validMonthlyCloseStateUpdate(messId, month, messActor(messId));
         allow delete: if false;
       }
 
