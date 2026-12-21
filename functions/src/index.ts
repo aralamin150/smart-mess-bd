@@ -153,6 +153,51 @@ async function requireActor(
   return { ...actor, uid, messId, role: globalAdmin ? "admin" : actor.role as Role, globalAdmin };
 }
 
+export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) => {
+  const uid = requestUid(request);
+  if (request.auth?.token.email_verified !== true) {
+    throw new HttpsError("permission-denied", "A verified email is required.");
+  }
+  const profileSnapshot = await db.doc(`users/${uid}`).get();
+  const profile = asProfile(profileSnapshot, uid);
+  const membershipSnapshot = await db.collectionGroup("memberships")
+    .where("uid", "==", uid)
+    .limit(100)
+    .get();
+  const memberships = membershipSnapshot.docs
+    .map((item) => item.data())
+    .filter((item) => typeof item.messId === "string" && isActiveMembership(item));
+  if (!memberships.length && typeof profile.messId === "string" && isActiveMembership(profile)) {
+    memberships.push({
+      uid,
+      messId: profile.messId,
+      role: profile.role,
+      status: profile.status ?? "active",
+      permissions: profile.permissions ?? [],
+      actionPermissions: profile.actionPermissions ?? []
+    });
+  }
+  const unique = new Map<string, Record<string, unknown>>();
+  for (const membership of memberships) {
+    const messId = String(membership.messId);
+    if (!unique.has(messId)) unique.set(messId, membership);
+  }
+  const entries = [...unique.entries()];
+  const messSnapshots = await db.getAll(...entries.map(([messId]) => db.doc(`messes/${messId}`)));
+  return entries.flatMap(([messId, membership], index) => {
+    const mess = messSnapshots[index];
+    if (!mess.exists || typeof mess.data()?.ownerUid !== "string") return [];
+    return [{
+      messId,
+      messName: String(mess.data()?.name ?? mess.data()?.messName ?? messId),
+      role: isRole(membership.role) ? membership.role : "member",
+      status: membership.status ?? "active",
+      permissions: Array.isArray(membership.permissions) ? membership.permissions : [],
+      actionPermissions: Array.isArray(membership.actionPermissions) ? membership.actionPermissions : []
+    }];
+  });
+});
+
 function hashValue(value: unknown): string {
   return createHash("sha256")
     .update(JSON.stringify(canonicalize(value)))
