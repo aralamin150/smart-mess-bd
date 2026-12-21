@@ -569,7 +569,9 @@ service cloud.firestore {
     }
 
     function managerHasActionPermission(messId, permission) {
-      let actor = profile();
+      let actor = exists(messMembershipPath(messId))
+        ? get(messMembershipPath(messId)).data
+        : profile();
       let activeManager = isActiveMessManager(actor, messId);
       let actionPermissions = actor.get('actionPermissions', null);
       return isGlobalAdmin()
