@@ -61,11 +61,17 @@ export function makeFundTransactionId(type, reference, currencyPeriodId = null){
 }
 
 export function canManageFund(profile, messId){
+  const expiry = profile?.subscriptionExpiresAt;
+  const expiryMs = typeof expiry?.toMillis === "function" ? expiry.toMillis()
+    : expiry instanceof Date ? expiry.getTime()
+      : typeof expiry === "number" ? expiry : null;
   return Boolean(
     profile &&
     profile.messId === messId &&
     ["admin", "manager"].includes(profile.role) &&
-    ["active", "Active", undefined].includes(profile.status)
+    ["active", "Active", undefined].includes(profile.status) &&
+    (profile.subscriptionStatus === undefined || ["active", "trial", "paid"].includes(profile.subscriptionStatus)) &&
+    (expiryMs === null || expiryMs >= Date.now())
   );
 }
 
