@@ -302,10 +302,10 @@ export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
   if (managerName.length < 2 || messName.length < 2) {
     throw new HttpsError("invalid-argument", "Manager and Mess names must contain at least two characters.");
   }
-  const currencyCode = data.currencyCode === undefined ? "BDT" : assertNonEmptyString(data.currencyCode, "currencyCode", 3);
+  const currencyCode = data.currencyCode === undefined ? "BDT" : typeof data.currencyCode === "string" ? data.currencyCode.trim() : "";
   const currency = MESS_CURRENCIES[currencyCode];
   if (!currency) throw new HttpsError("invalid-argument", "Unsupported currency code.");
-  const countryCode = data.countryCode === undefined ? currency.countryCode : assertNonEmptyString(data.countryCode, "countryCode", 2);
+  const countryCode = data.countryCode === undefined ? currency.countryCode : typeof data.countryCode === "string" ? data.countryCode.trim() : "";
   if (countryCode !== currency.countryCode) throw new HttpsError("invalid-argument", "Country and currency do not match.");
   const language = data.language === "bn" ? "bn" : data.language === "en" || data.language === undefined ? "en" : null;
   if (!language) throw new HttpsError("invalid-argument", "Unsupported language.");
