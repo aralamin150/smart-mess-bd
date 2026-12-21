@@ -1074,7 +1074,6 @@ try{
     ...(profile.memberId ? { memberId: profile.memberId } : {})
   };
   const memberships = [selectedMembership];
-  const selectedMessId = selectedMembership.messId;
   if(selectedMembership.role === "viewer" && typeof selectedMembership.memberId === "string"){
     sessionStorage.setItem("messId", selectedMessId);
     localStorage.setItem("messId", selectedMessId);
