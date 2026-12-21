@@ -8,6 +8,7 @@ collection,
 getDoc,
 getDocs,
 doc,
+getCurrentMessActor,
 runTransaction,
 serverTimestamp,
 currentMessId
@@ -388,11 +389,11 @@ async function requireFundManager(){
   const user = auth.currentUser || await authReady;
   if(!user?.emailVerified) throw new Error("Sign in with a verified email before recording a deposit.");
   const messId = currentMessId();
-  const [profileSnapshot,settingsSnapshot] = await Promise.all([
-    getDoc(doc(db, "users", user.uid)),
+  const [profile,settingsSnapshot] = await Promise.all([
+    getCurrentMessActor(db, user.uid),
     getDoc(doc(db, "settings", "mess_settings"))
   ]);
-  if(!profileSnapshot.exists() || !canManageFund(profileSnapshot.data(), messId)){
+  if(!profile || !canManageFund(profile, messId)){
     throw new Error("Only an active Manager/Admin in this mess can record deposits.");
   }
   const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
