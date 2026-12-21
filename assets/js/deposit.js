@@ -403,7 +403,7 @@ async function requireFundManager(){
     currencySymbol:settings.currency || "৳",
     currencyVersion:Number.isSafeInteger(settings.currencyVersion) ? settings.currencyVersion : 1
   };
-  return { user, messId, profile:profileSnapshot.data(), currencyContext };
+  return { user, messId, profile, currencyContext };
 }
 
 function resolveLegacyMember(deposit){
