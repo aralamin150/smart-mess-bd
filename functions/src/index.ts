@@ -572,6 +572,8 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
       const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
       const actorMembershipSnapshot = await transaction.get(db.doc(`messes/${data.messId}/memberships/${actor.uid}`));
       const targetSnapshot = await transaction.get(db.doc(`users/${data.targetUid}`));
+      const targetMembershipRef = db.doc(`messes/${data.messId}/memberships/${data.targetUid}`);
+      const targetMembershipSnapshot = await transaction.get(targetMembershipRef);
       const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
@@ -584,7 +586,7 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
         }
         return operationSnapshot.data()?.result;
       }
-      const target = asProfile(targetSnapshot, data.targetUid);
+      const target = { ...asProfile(targetSnapshot, data.targetUid), ...(targetMembershipSnapshot.exists ? targetMembershipSnapshot.data() : {}) } as ProfileLike;
       let targetMember: (ProfileLike & { authUid?: string; accessStatus?: string }) | null = null;
       let targetMemberRef: DocumentReference | null = null;
       if (target.memberId) {
@@ -615,7 +617,16 @@ export const manageRole = onCall(CALLABLE_OPTIONS, async (request) => {
         roleUpdatedAt: FieldValue.serverTimestamp(),
         roleUpdatedBy: actor.uid
       };
-      transaction.update(db.doc(`users/${data.targetUid}`), update);
+      if (targetMembershipSnapshot.exists) {
+        transaction.update(targetMembershipRef, {
+          role: validated.role,
+          permissions: validated.permissions,
+          roleUpdatedAt: FieldValue.serverTimestamp(),
+          roleUpdatedBy: actor.uid
+        });
+      } else {
+        transaction.update(db.doc(`users/${data.targetUid}`), update);
+      }
       if (targetMemberRef && targetMember) {
         transaction.update(targetMemberRef, {
           role: validated.role,
@@ -677,7 +688,10 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         return operationSnapshot.data()?.result;
       }
       const targetRef = db.doc(`users/${data.targetUid}`);
-      const targetSnapshot = await transaction.get(targetRef);
+      const targetMembershipRef = db.doc(`messes/${data.messId}/memberships/${data.targetUid}`);
+      const [targetSnapshot, targetMembershipSnapshot] = await Promise.all([
+        transaction.get(targetRef), transaction.get(targetMembershipRef)
+      ]);
       const [legacyAdmins, messAdmins] = await Promise.all([
         transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")),
         transaction.get(db.collection(`messes/${data.messId}/memberships`).where("role", "==", "admin"))
@@ -692,11 +706,13 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         activeAdminCount(legacyAdmins, messAdmins)
       );
       const auditRef = db.collection(`messes/${data.messId}/membershipAudit`).doc();
-      transaction.update(targetRef, {
+      const statusUpdate = {
         status: validated.status,
         statusUpdatedAt: FieldValue.serverTimestamp(),
         statusUpdatedBy: actor.uid
-      });
+      };
+      if (targetMembershipSnapshot.exists) transaction.update(targetMembershipRef, statusUpdate);
+      else transaction.update(targetRef, statusUpdate);
       transaction.create(auditRef, roleAuditData(
         data.messId,
         currentActor,
