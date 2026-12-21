@@ -4,10 +4,8 @@ import {
   sendEmailVerification,
   signInWithEmailAndPassword
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  getFunctions,
-  httpsCallable
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+import { doc, getDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { planManagerRegistrationRecords } from "./auth-flow-helpers.mjs";
 
 export function registerMessManager(auth, db, { email, password, managerName, messName, countryCode = "BD", currencyCode = "BDT", language = "en" }, options = {}){
   return runManagerRegistrationFlow({
@@ -26,26 +24,33 @@ export function registerMessManager(auth, db, { email, password, managerName, me
 }
 
 async function ensureManagerRecords(auth, user, details){
-  if(!user.emailVerified){
-    throw new Error("Verify the account email before creating the Mess.");
+  if(!user.emailVerified) throw new Error("Verify the account email before creating the Mess.");
+  const { db } = await import("../../firebase/firebase-config.js");
+  const profileRef = doc(db, "users", user.uid);
+  const messRef = doc(db, "messes", user.uid);
+  const settingsRef = doc(db, "messes", user.uid, "settings", "mess_settings");
+  const [profileSnap, messSnap, settingsSnap] = await Promise.all([getDoc(profileRef), getDoc(messRef), getDoc(settingsRef)]);
+  if(profileSnap.exists() || messSnap.exists() || settingsSnap.exists()){
+    if(profileSnap.exists() && messSnap.exists() && settingsSnap.exists()){
+      const profile = profileSnap.data(), mess = messSnap.data();
+      if(profile.email?.trim().toLowerCase() !== user.email.trim().toLowerCase() || profile.messId !== user.uid || mess.ownerUid !== user.uid){
+        throw new Error("Existing account records do not match this signed-in owner.");
+      }
+      return { created:false, messId:user.uid, legacy:true };
+    }
+    throw new Error("Incomplete existing account records detected. Contact the administrator; no existing data was changed.");
   }
-  const provision = httpsCallable(getFunctions(auth.app, "asia-south1"), "provisionMess");
-  const result = await provision({
-    managerName: details.managerName,
-    messName: details.messName,
-    countryCode: details.countryCode,
-    currencyCode: details.currencyCode,
-    language: details.language
-  });
-  const data = result.data || {};
-  if(typeof data.messId !== "string" || !data.messId){
-    throw new Error("The secure service did not return a valid Mess ID.");
+  const records = planManagerRegistrationRecords(user, details);
+  const batch = writeBatch(db);
+  for(const record of records){
+    if(record.kind === "profile") batch.set(profileRef, record.data);
+    else if(record.kind === "mess") batch.set(messRef, record.data);
+    else if(record.kind === "settings") batch.set(settingsRef, record.data);
   }
-  return {
-    created: data.created === true,
-    messId: data.messId,
-    legacy: data.legacy === true
-  };
+  await batch.commit();
+  const [savedProfile, savedMess, savedSettings] = await Promise.all([getDoc(profileRef), getDoc(messRef), getDoc(settingsRef)]);
+  if(!savedProfile.exists() || !savedMess.exists() || !savedSettings.exists()) throw new Error("Mess creation could not be verified after saving.");
+  return { created:true, messId:user.uid, legacy:false };
 }
 
 export function managerRegistrationMessage({ recordPlan, verificationError, user }){
