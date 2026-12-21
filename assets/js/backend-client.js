@@ -29,3 +29,5 @@ export function createTenantBackup(data) { return call("createTenantBackup", dat
 export function dryRunRecovery(data) { return call("dryRunRecovery", data); }
 export function executeRecovery(data) { return call("executeRecovery", data); }
 export function getRecoveryReport(data) { return call("getRecoveryReport", data); }
+
+export function listMyMessMemberships(data = {}) { return call("listMyMessMemberships", data); }
