@@ -826,6 +826,7 @@ export const provisionManagedUser = onCall(CALLABLE_OPTIONS, async (request) => 
     return await db.runTransaction(async (transaction) => {
       const operationRef = idempotencyRef(data.messId, "provisionManagedUser", data.idempotencyKey);
       const actorSnapshot = await transaction.get(db.doc(`users/${actor.uid}`));
+      const actorMembershipSnapshot = await transaction.get(db.doc(`messes/${data.messId}/memberships/${actor.uid}`));
       const tenantSnapshot = await transaction.get(db.doc(`messes/${data.messId}`));
       if (!tenantSnapshot.exists || typeof tenantSnapshot.data()?.ownerUid !== "string") {
         throw new HttpsError("permission-denied", "Mess ownership could not be verified.");
