@@ -252,7 +252,7 @@ function renderTransactions(summary){
     summary.verified
       ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)
       : "Unavailable — Opening Balance Required";
-  const latestTransaction = transactions.slice().sort((left, right)=>
+  const latestTransaction = ledgerTransactions.slice().sort((left, right)=>
     String(right.date).localeCompare(String(left.date)) ||
     String(right.transactionId).localeCompare(String(left.transactionId))
   )[0];
@@ -414,9 +414,7 @@ async function loadFund(){
     ledgerTransactions = transactions.filter(item => activeCurrencyContext.currencyPeriodId
       ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
       : !item.currencyPeriodId);
-    reconciliations = reconciliationSnapshot.docs.map((item)=>item.data()).filter(item => activeCurrencyContext.currencyPeriodId
-      ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
-      : !item.currencyPeriodId);
+    reconciliations = reconciliationSnapshot.docs.map((item)=>item.data());
     const memberFilter = document.getElementById("fundFilterMember");
     const selectedMember = memberFilter.value;
     memberFilter.replaceChildren(new Option("All Members", ""));
