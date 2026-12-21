@@ -1120,6 +1120,10 @@ try{
   }
   document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', selectedMembership.role === 'member');
 
+  const dashboardLoader = document.getElementById('loader');
+  if(dashboardLoader){
+    dashboardLoader.style.display = 'none';
+  }
   document.body.classList.remove('dashboard-auth-pending');
   loadDashboard();
   loadMessInfo();
