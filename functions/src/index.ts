@@ -296,7 +296,7 @@ export const acceptMessInvitation = onCall(CALLABLE_OPTIONS, async (request) => 
     }
     if (member.status !== "Active" || member.accessStatus !== "pending" ||
         member.invitationId !== invitationId || normalizeEmail(String(member.invitationEmail ?? "")) !== email ||
-        member.authUid) {
+        (member.authUid && (!membershipSnapshot.exists || member.authUid !== uid))) {
       throw new HttpsError("failed-precondition", "This membership is no longer eligible for acceptance.");
     }
     const existingMembership = membershipSnapshot.exists ? membershipSnapshot.data()! : null;
