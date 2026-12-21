@@ -1,12 +1,14 @@
 import { auth, db }
 from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 import {
 collection,
 getDoc,
 getDocs,
 doc,
+getCurrentMessActor,
 runTransaction,
 serverTimestamp,
 currentMessId
@@ -196,6 +198,7 @@ depositMembers.forEach((member)=>{
     option.disabled = !["Active", "active"].includes(member.status);
     memberName.appendChild(option);
   });
+  renderBulkDepositMembers();
 
 }catch(error){
 
@@ -211,6 +214,175 @@ alert(
 
 }
 
+function renderBulkDepositMembers(){
+  const body = document.getElementById("bulkDepositMembers");
+  if(!body) return;
+  body.replaceChildren();
+  const activeMembers = depositMembers.filter((member)=>["Active","active"].includes(member.status));
+  activeMembers.forEach((member)=>{
+    const row = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = member.name || "Unnamed member";
+    const amountCell = document.createElement("td");
+    const amount = document.createElement("input");
+    amount.type = "number";
+    amount.min = "0.01";
+    amount.step = "0.01";
+    amount.required = true;
+    amount.className = "form-control form-control-sm bulk-deposit-amount";
+    amount.dataset.memberId = member.id;
+    amount.placeholder = "Amount received";
+    amountCell.appendChild(amount);
+    row.append(name,amountCell);
+    body.appendChild(row);
+  });
+  const date = document.getElementById("bulkDepositDate");
+  if(date && !date.value) date.value = new Date().toISOString().slice(0,10);
+  const button = document.getElementById("saveBulkDeposits");
+  if(button) button.disabled = activeMembers.length === 0 || activeMembers.length > 100;
+  const batchReference = document.getElementById("bulkBatchReference");
+  if(batchReference && !batchReference.value && date?.value){
+    batchReference.value = `BULK-${date.value.replaceAll("-","")}-001`;
+  }
+  const status = document.getElementById("bulkDepositStatus");
+  if(status && activeMembers.length > 100){
+    status.textContent = "Bulk deposit supports up to 100 active members per batch.";
+  }
+}
+
+async function saveBulkDeposits(){
+  const button = document.getElementById("saveBulkDeposits");
+  const status = document.getElementById("bulkDepositStatus");
+  if(!button || depositBusy) return;
+  depositBusy = true;
+  button.disabled = true;
+  status.textContent = "Saving all member deposits…";
+  try{
+    const {user,messId,profile,currencyContext} = await requireFundManager();
+    const activeMembers = depositMembers.filter((member)=>["Active","active"].includes(member.status));
+    if(!activeMembers.length || activeMembers.length > 100){
+      throw new Error("Bulk deposit requires 1–100 active members.");
+    }
+    if(!document.getElementById("bulkDepositConfirmed").checked){
+      throw new Error("Confirm that all entered amounts were actually received.");
+    }
+    const date = document.getElementById("bulkDepositDate").value;
+    const {billingMonth} = normalizeExpenseDate(date,date.slice(0,7));
+    const note = document.getElementById("bulkDepositNote").value.trim();
+    if(!note || note.length > 500) throw new Error("Enter a meaningful bulk payment note.");
+    const batchReference = normalizeFundReference(
+      document.getElementById("bulkBatchReference").value
+    ).toLowerCase();
+    const method = document.getElementById("bulkPaymentMethod").value;
+    const rows = Array.from(document.querySelectorAll(".bulk-deposit-amount"));
+    if(rows.length !== activeMembers.length) throw new Error("Member list changed. Refresh and try again.");
+    const plans = activeMembers.map((member,index)=>{
+      const input = rows.find((item)=>item.dataset.memberId === member.id);
+      if(!input) throw new Error("An active member is missing from the bulk form.");
+      const amountCents = parseFundAmountToCents(input.value);
+      const validatedMember = validateFundDepositMember({...member,messId},messId);
+      const memberKey = member.id.toLowerCase().replace(/[^a-z0-9]/g,"").slice(-10)
+        || String(index+1).padStart(3,"0");
+      const reference = normalizeFundReference(
+        `${batchReference}-${memberKey}`
+      ).toLowerCase();
+      const transactionId = makeFundTransactionId("member_deposit",reference);
+      const auditId = crypto.randomUUID();
+      return {member:validatedMember,amountCents,reference,transactionId,auditId};
+    });
+    const openingRef = doc(db,"fundTransactions",makeFundTransactionId("opening_balance",null,currencyContext.currencyPeriodId));
+    await runTransaction(db,async(transaction)=>{
+      const opening = await transaction.get(openingRef);
+      if(!opening.exists()) throw new Error("Register a verified opening balance before accepting Fund deposits.");
+      const snapshots = await Promise.all(plans.map(async(plan)=>{
+        const memberRef = doc(db,"members",plan.member.id);
+        const depositRef = doc(db,"deposits",plan.transactionId);
+        const fundRef = doc(db,"fundTransactions",plan.transactionId);
+        const [memberDoc,depositDoc,fundDoc] = await Promise.all([
+          transaction.get(memberRef),transaction.get(depositRef),transaction.get(fundRef)
+        ]);
+        return {plan,memberRef,memberDoc,depositRef,depositDoc,fundRef,fundDoc};
+      }));
+      for(const item of snapshots){
+        if(item.depositDoc.exists() || item.fundDoc.exists()){
+          throw new Error("A generated bulk deposit reference already exists. Refresh and retry.");
+        }
+        if(!item.memberDoc.exists()) throw new Error("A member record no longer exists.");
+        const liveMember = validateFundDepositMember({
+          id:item.plan.member.id,
+          name:item.memberDoc.data().name,
+          status:item.memberDoc.data().status,
+          messId
+        },messId);
+        if(liveMember.name !== item.plan.member.name){
+          throw new Error("Member details changed. Refresh the member list and retry.");
+        }
+      }
+      for(const item of snapshots){
+        const {plan,memberDoc,memberRef,depositRef,fundRef} = item;
+        if(!currencyContext.currencyPeriodId){
+          const currentAdvance = parseFundAmountToCents(
+            String(memberDoc.data().advance || 0),{allowZero:true}
+          );
+          const nextAdvance = currentAdvance + plan.amountCents;
+          if(!Number.isSafeInteger(nextAdvance)) throw new Error("A member advance exceeds the supported financial range.");
+          transaction.update(memberRef,{advance:nextAdvance/100});
+        }
+        const depositData = {
+          messId,member:plan.member.name,memberId:plan.member.id,
+          amount:plan.amountCents/100,amountCents:plan.amountCents,
+          method,trxId:plan.reference,receiptNo:`RCT-${plan.reference}`,
+          note,date,month:billingMonth,billingMonth,
+          status:"PAID",fundTransactionId:plan.transactionId,
+          currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
+          currencyVersion:currencyContext.currencyVersion,
+          ...(currencyContext.currencyPeriodId ? {currencyPeriodId:currencyContext.currencyPeriodId} : {}),
+          createdBy:user.uid,createdAt:serverTimestamp()
+        };
+        const fundTransaction = buildFundTransaction({
+          ...currencyContext,
+          messId,type:"member_deposit",amountCents:plan.amountCents,date,
+          createdBy:user.uid,
+          createdByName:profile.username || profile.name || user.email || user.uid,
+          description:`${note} — ${plan.member.name}`,
+          reference:plan.reference,relatedType:"deposit",
+          relatedRecordId:plan.transactionId,member:plan.member,
+          auditId:plan.auditId,createdAt:serverTimestamp(),confirmedActual:true
+        });
+        transaction.set(depositRef,depositData);
+        transaction.set(fundRef,fundTransaction);
+        transaction.set(doc(db,"membershipAudit",plan.auditId),{
+          recordType:"fund",messId,actorUid:user.uid,actorRole:profile.role,
+          recordId:plan.transactionId,action:"fund_member_deposit",
+          before:null,
+          after:{
+            type:"member_deposit",amountCents:plan.amountCents,direction:"inflow",
+            memberId:plan.member.id,memberName:plan.member.name,
+            reference:plan.reference,relatedRecordId:plan.transactionId
+          },
+          reason:"Bulk deposit: manager confirmed actual funds received.",
+          createdAt:serverTimestamp()
+        });
+      }
+    });
+    document.querySelectorAll(".bulk-deposit-amount").forEach((input)=>{input.value="";});
+    document.getElementById("bulkDepositNote").value = "";
+    document.getElementById("bulkDepositConfirmed").checked = false;
+    status.textContent = `Successfully posted ${plans.length} deposits atomically. Change the Batch Reference before the next batch.`;
+    await loadMembers();
+    await loadDeposits();
+    window.dispatchEvent(new CustomEvent("fund-data-changed"));
+  }catch(error){
+    console.error("Bulk deposit failed:",error);
+    status.textContent = error.message || "Bulk deposit failed. No partial batch was posted.";
+  }finally{
+    depositBusy = false;
+    button.disabled = false;
+  }
+}
+
+document.getElementById("saveBulkDeposits")?.addEventListener("click",saveBulkDeposits);
+
 // ==========================
 // SAVE DEPOSIT
 // ==========================
@@ -219,15 +391,25 @@ async function requireFundManager(){
   const user = auth.currentUser || await authReady;
   if(!user?.emailVerified) throw new Error("Sign in with a verified email before recording a deposit.");
   const messId = currentMessId();
-  const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-  if(!profileSnapshot.exists() || !canManageFund(profileSnapshot.data(), messId)){
+  const [profile,settingsSnapshot] = await Promise.all([
+    getCurrentMessActor(db, user.uid),
+    getDoc(doc(db, "settings", "mess_settings"))
+  ]);
+  if(!profile || !canManageFund(profile, messId)){
     throw new Error("Only an active Manager/Admin in this mess can record deposits.");
   }
-  return {
-    user,
-    messId,
-    profile:profileSnapshot.data()
+  const settings = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+  if(!settings.activeCurrencyPeriodId &&
+    (settings.lastClosedCurrencyPeriodId || (Number.isSafeInteger(settings.currencyVersion) && settings.currencyVersion > 1))){
+    throw new Error("The Currency Period is closed. Open a new period before recording deposits.");
+  }
+  const currencyContext = {
+    currencyPeriodId:settings.activeCurrencyPeriodId || null,
+    currencyCode:settings.currencyCode || "BDT",
+    currencySymbol:settings.currency || "৳",
+    currencyVersion:Number.isSafeInteger(settings.currencyVersion) ? settings.currencyVersion : 1
   };
+  return { user, messId, profile, currencyContext };
 }
 
 function resolveLegacyMember(deposit){
@@ -338,7 +520,7 @@ if(depositForm){
         return;
       }
 
-      const { user, messId, profile } = await requireFundManager();
+      const { user, messId, profile, currencyContext } = await requireFundManager();
       const reference = normalizeFundReference(trxId.value).toLowerCase();
       if(!document.getElementById("depositActualConfirmed").checked){
         throw new Error("Confirm that the money was actually received into the Mess Fund.");
@@ -366,10 +548,14 @@ if(depositForm){
         date,
         month:billingMonth,
         fundTransactionId:transactionId,
+        currencyCode:currencyContext.currencyCode,currencySymbol:currencyContext.currencySymbol,
+        currencyVersion:currencyContext.currencyVersion,
+        ...(currencyContext.currencyPeriodId ? {currencyPeriodId:currencyContext.currencyPeriodId} : {}),
         createdBy:user.uid,
         createdAt:serverTimestamp()
       };
       const fundTransaction = buildFundTransaction({
+        ...currencyContext,
         messId,
         type:"member_deposit",
         amountCents,
@@ -388,7 +574,7 @@ if(depositForm){
       const memberRef = doc(db, "members", member.id);
       await runTransaction(db, async(transaction)=>{
         const [opening, existingDeposit, existingFundTx, memberDoc] = await Promise.all([
-          transaction.get(doc(db, "fundTransactions", "opening_balance")),
+          transaction.get(doc(db, "fundTransactions", makeFundTransactionId("opening_balance",null,currencyContext.currencyPeriodId))),
           transaction.get(depositRef),
           transaction.get(fundTransactionRef),
           transaction.get(memberRef)
@@ -411,13 +597,16 @@ if(depositForm){
         if(liveMember.name !== member.name){
           throw new Error("Member details changed; refresh the page.");
         }
-        const advanceCents = parseFundAmountToCents(
-          String(memberDoc.data().advance || 0),
-          { allowZero:true }
-        );
-        const nextAdvanceCents = advanceCents + amountCents;
-        if(!Number.isSafeInteger(nextAdvanceCents)){
-          throw new Error("Member advance exceeds the supported financial range.");
+        if(!currencyContext.currencyPeriodId){
+          const advanceCents = parseFundAmountToCents(
+            String(memberDoc.data().advance || 0),
+            { allowZero:true }
+          );
+          const nextAdvanceCents = advanceCents + amountCents;
+          if(!Number.isSafeInteger(nextAdvanceCents)){
+            throw new Error("Member advance exceeds the supported financial range.");
+          }
+          transaction.update(memberRef, { advance:nextAdvanceCents / 100 });
         }
         transaction.set(depositRef, depositData);
         transaction.set(fundTransactionRef, fundTransaction);
@@ -440,9 +629,6 @@ if(depositForm){
           },
           reason:"Manager confirmed actual money was received into the Fund",
           createdAt:serverTimestamp()
-        });
-        transaction.update(memberRef, {
-          advance:nextAdvanceCents / 100
         });
       });
       depositForm.reset();
@@ -926,10 +1112,15 @@ new Date()
 // INIT
 // ==========================
 
+let stopDepositRealtime = null;
 authReady.then((user)=>{
   if(!user) return;
   loadMembers();
-  loadDeposits();
+  if(!stopDepositRealtime){
+    stopDepositRealtime = onSnapshot(collection(db,"deposits"),()=>{
+      loadDeposits().catch((error)=>console.error("Realtime deposit refresh failed:",error));
+    },(error)=>console.error("Deposit realtime listener failed:",error));
+  }
 });
 
 console.log(
@@ -1013,5 +1204,7 @@ userRole === "viewer"
     document.querySelector(
     "#depositForm"
     ).style.display = "none";
+    const bulkPanel = document.getElementById("bulkDepositPanel");
+    if(bulkPanel) bulkPanel.hidden = true;
 
 }
