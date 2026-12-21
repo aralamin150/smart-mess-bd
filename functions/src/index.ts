@@ -171,8 +171,10 @@ export const listMyMessMemberships = onCall(CALLABLE_OPTIONS, async (request) =>
   const memberships = membershipSnapshot.docs
     .map((item) => item.data())
     .filter((item) => typeof item.messId === "string" && isActiveMembership(item));
+  const hasPrimaryMembershipRecord = typeof profile.messId === "string" &&
+    membershipSnapshot.docs.some((item) => item.data().messId === profile.messId);
   if (typeof profile.messId === "string" && isActiveMembership(profile) &&
-      !memberships.some((item) => item.messId === profile.messId)) {
+      !hasPrimaryMembershipRecord) {
     memberships.push({
       uid,
       messId: profile.messId,
