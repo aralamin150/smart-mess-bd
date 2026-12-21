@@ -914,11 +914,19 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
       const [targetSnapshot, targetMembershipSnapshot] = await Promise.all([
         transaction.get(targetRef), transaction.get(targetMembershipRef)
       ]);
-      const [legacyAdmins, messAdmins] = await Promise.all([
+      const target = asProfile(targetSnapshot, data.targetUid);
+      const targetMemberRef = target.accountType === "mess_member" && target.memberId
+        ? db.doc(`messes/${data.messId}/members/${target.memberId}`)
+        : null;
+      const targetInvitationRef = target.accountType === "mess_member" && typeof target.invitationEmail === "string"
+        ? db.doc(`messes/${data.messId}/invitations/${normalizeEmail(target.invitationEmail)}`)
+        : null;
+      const [targetMemberSnapshot, targetInvitationSnapshot, legacyAdmins, messAdmins] = await Promise.all([
+        targetMemberRef ? transaction.get(targetMemberRef) : Promise.resolve(null),
+        targetInvitationRef ? transaction.get(targetInvitationRef) : Promise.resolve(null),
         transaction.get(db.collection("users").where("messId", "==", data.messId).where("role", "==", "admin")),
         transaction.get(db.collection(`messes/${data.messId}/memberships`).where("role", "==", "admin"))
       ]);
-      const target = asProfile(targetSnapshot, data.targetUid);
       const validated = validateStatusMutation(
         currentActor,
         target,
@@ -933,8 +941,40 @@ export const setUserStatus = onCall(CALLABLE_OPTIONS, async (request) => {
         statusUpdatedAt: FieldValue.serverTimestamp(),
         statusUpdatedBy: actor.uid
       };
-      if (targetMembershipSnapshot.exists) transaction.update(targetMembershipRef, statusUpdate);
-      else transaction.update(targetRef, statusUpdate);
+      if (targetMembershipSnapshot.exists) {
+        const membership = targetMembershipSnapshot.data()!;
+        if (membership.messId !== data.messId || (membership.uid && membership.uid !== data.targetUid)) {
+          throw new HttpsError("failed-precondition", "The target membership does not match this Mess and account.");
+        }
+        transaction.update(targetMembershipRef, statusUpdate);
+      } else {
+        transaction.update(targetRef, statusUpdate);
+      }
+      if (targetMemberRef && targetMemberSnapshot?.exists) {
+        const member = targetMemberSnapshot.data()!;
+        if (member.authUid !== data.targetUid || member.invitationEmail &&
+            normalizeEmail(String(member.invitationEmail)) !== normalizeEmail(String(target.invitationEmail ?? ""))) {
+          throw new HttpsError("failed-precondition", "The member record is not safely linked to this account.");
+        }
+        transaction.update(targetMemberRef, {
+          accessStatus: validated.status === "active" ? "active" : "deactivated",
+          status: validated.status === "active" ? "Active" : "Inactive",
+          statusUpdatedAt: FieldValue.serverTimestamp(),
+          statusUpdatedBy: actor.uid
+        });
+      }
+      if (targetInvitationRef && targetInvitationSnapshot?.exists) {
+        const invitation = targetInvitationSnapshot.data()!;
+        if (invitation.messId !== data.messId || invitation.memberId !== target.memberId ||
+            normalizeEmail(String(invitation.email ?? "")) !== normalizeEmail(String(target.invitationEmail ?? ""))) {
+          throw new HttpsError("failed-precondition", "The invitation does not match the target membership.");
+        }
+        transaction.update(targetInvitationRef, {
+          status: validated.status === "active" ? "accepted" : "deactivated",
+          statusUpdatedAt: FieldValue.serverTimestamp(),
+          statusUpdatedBy: actor.uid
+        });
+      }
       transaction.create(auditRef, roleAuditData(
         data.messId,
         currentActor,
