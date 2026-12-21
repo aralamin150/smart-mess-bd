@@ -202,7 +202,7 @@ async function inviteFixture(){
   const ownerUid = randomUUID();
   const email = `${randomUUID()}@example.invalid`;
   const invitationId = randomUUID();
-  const memberId = randomUUID();
+  const memberId = `${ownerUid}-U001`;
   const owner = env.authenticatedContext(ownerUid, { email: `${ownerUid}@example.invalid`, email_verified: true }).firestore();
   await managerBatch(owner, ownerUid, `${ownerUid}@example.invalid`).commit();
 
