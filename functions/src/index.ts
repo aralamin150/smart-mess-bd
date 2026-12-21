@@ -124,21 +124,26 @@ async function requireActor(
   } catch (error) {
     throw new HttpsError("invalid-argument", error instanceof Error ? error.message : "messId is invalid.");
   }
-  const [profileSnapshot, messSnapshot] = await Promise.all([
+  const [profileSnapshot, messSnapshot, membershipSnapshot] = await Promise.all([
     db.doc(`users/${uid}`).get(),
-    db.doc(`messes/${messId}`).get()
+    db.doc(`messes/${messId}`).get(),
+    db.doc(`messes/${messId}/memberships/${uid}`).get()
   ]);
   const profile = asProfile(profileSnapshot, uid);
   if (!messSnapshot.exists || typeof messSnapshot.data()?.ownerUid !== "string") {
     throw new HttpsError("permission-denied", "The requested Mess does not exist or has no owner.");
   }
   const globalAdmin = isGlobalAdminRequest(request);
-  if ((!globalAdmin && profile.messId !== messId) || !isActiveMembership(profile) ||
-      (!globalAdmin && (!isRole(profile.role) || !allowedRoles.includes(profile.role))) ||
+  const membership = membershipSnapshot.exists ? membershipSnapshot.data()! : null;
+  const actor = membership ? { ...profile, ...membership, uid } : profile;
+  const legacyMembership = !membership && profile.messId === messId;
+  if ((!globalAdmin && !membership && !legacyMembership) ||
+      !isActiveMembership(actor) ||
+      (!globalAdmin && (!isRole(actor.role) || !allowedRoles.includes(actor.role as Role))) ||
       (globalAdmin && !allowedRoles.includes("admin"))) {
     throw new HttpsError("permission-denied", "The authenticated account is not authorized for this Mess.");
   }
-  return { ...profile, messId, role: globalAdmin ? "admin" : profile.role as Role, globalAdmin };
+  return { ...actor, uid, messId, role: globalAdmin ? "admin" : actor.role as Role, globalAdmin };
 }
 
 function hashValue(value: unknown): string {
@@ -355,6 +360,17 @@ export const provisionMess = onCall(CALLABLE_OPTIONS, async (request) => {
         messId,
         status: "active",
         createdAt: now
+      });
+      transaction.create(db.doc(`messes/${messId}/memberships/${uid}`), {
+        uid,
+        messId,
+        role: "manager",
+        status: "active",
+        permissions: [],
+        actionPermissions: [],
+        joinedAt: now,
+        createdAt: now,
+        createdBy: uid
       });
       transaction.create(db.doc(`messes/${messId}/settings/mess_settings`), {
         messName,
