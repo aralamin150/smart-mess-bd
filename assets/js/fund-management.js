@@ -110,8 +110,11 @@ function expenseAuditSnapshot(expense){
   };
 }
 
+let activeCurrencyContext = { currencyPeriodId:null, currencyCode:"BDT", currencySymbol:"৳", currencyVersion:1 };
+
 function createTxRecord(options){
   return buildFundTransaction({
+    ...activeCurrencyContext,
     ...options,
     messId,
     createdBy: auth.currentUser.uid,
@@ -413,6 +416,12 @@ async function loadFund(){
     renderTransactions(summary);
     const fundAlert = document.getElementById("fundLowBalanceAlert");
     const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+    activeCurrencyContext = {
+      currencyPeriodId: preferences.activeCurrencyPeriodId || null,
+      currencyCode: preferences.currencyCode || "BDT",
+      currencySymbol: preferences.currency || "৳",
+      currencyVersion: Number.isSafeInteger(preferences.currencyVersion) ? preferences.currencyVersion : 1
+    };
     if(preferences.fundLowAlertEnabled === true){
       const thresholdCents = parseFundAmountToCents(
         String(preferences.fundLowBalanceLimit ?? 0),
