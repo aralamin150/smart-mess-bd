@@ -285,30 +285,29 @@ async function updateMember(memberData){
     cookBill: memberData.cookBill
   });
 
-  if(before.status !== memberData.status){
+  const statusChanged = before.status !== memberData.status;
+  if(statusChanged && !before.authUid){
     batch.update(memberRef, {status: memberData.status});
-  }
-
-  if(before.status !== memberData.status && before.authUid){
-    const userRef = doc(db, "users", before.authUid);
-    const invitationRef = doc(db, "invitations", before.invitationEmail);
-    const nextAccess = memberData.status === "Active";
-    batch.update(userRef, {status: nextAccess ? "active" : "disabled"});
-    batch.update(invitationRef, {
-      status: nextAccess ? "accepted" : "deactivated"
-    });
-    batch.update(memberRef, {
-      accessStatus: nextAccess ? "active" : "deactivated"
-    });
     batch.set(doc(db, "membershipAudit", createId()), auditRecord(
-      nextAccess ? "member_reactivated" : "member_deactivated",
+      memberData.status === "Active" ? "member_reactivated" : "member_deactivated",
       {...before, id: editingMemberId},
-      before.accessStatus,
-      nextAccess ? "active" : "deactivated"
+      before.accessStatus || "unlinked",
+      memberData.status === "Active" ? "active" : "deactivated"
     ));
   }
 
   await batch.commit();
+
+  // Linked accounts must be changed through the trusted backend so only this
+  // Mess membership, its member record and its invitation are updated together.
+  if(statusChanged && before.authUid){
+    await setUserStatus({
+      messId: currentMessId(),
+      targetUid: before.authUid,
+      status: memberData.status === "Active" ? "active" : "disabled",
+      idempotencyKey: newRequestKey("member-status")
+    });
+  }
   showMessage("Member Updated Successfully", "success");
 }
 
