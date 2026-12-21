@@ -70,6 +70,7 @@ export interface ProfileLike {
   accountType?: string;
   memberId?: string;
   invitationId?: string;
+  invitationEmail?: string;
   permissions?: unknown;
   actionPermissions?: unknown;
   subscriptionStatus?: string;
