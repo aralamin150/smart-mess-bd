@@ -157,8 +157,9 @@ service cloud.firestore {
       return period != null
         && period.data.messId == messId
         && period.data.status == 'open'
-        && (!data.keys().hasAny(['currencyCode']) || period.data.currencyCode == data.currencyCode)
-        && (!data.keys().hasAny(['currencyVersion']) || period.data.sequence == data.currencyVersion);
+        && data.currencyCode == period.data.currencyCode
+        && data.currencySymbol == period.data.currencySymbol
+        && data.currencyVersion == period.data.sequence;
     }
 
     function currencyPeriodIsOpen(messId, data) {
@@ -945,7 +946,8 @@ service cloud.firestore {
           'opening_balance', 'member_deposit', 'other_income', 'adjustment_in'
         ] ? 'inflow' : 'outflow';
       let expectedId = transactionData.type == 'opening_balance'
-        ? 'opening_balance'
+        ? (transactionData.currencyPeriodId is string
+          ? 'opening_balance__' + transactionData.currencyPeriodId : 'opening_balance')
         : transactionData.type in ['member_deposit', 'other_income']
           ? transactionData.type + '__' + transactionData.referenceKey
           : transactionData.type + '__' + transactionData.relatedRecordId;
@@ -953,7 +955,8 @@ service cloud.firestore {
         && accountingPeriodIsOpen(messId, transactionData)
         && transactionData.keys().hasOnly([
           'transactionId', 'messId', 'type', 'direction', 'amountCents',
-          'currency', 'date', 'description', 'reference', 'referenceKey',
+          'currency', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId',
+           'date', 'description', 'reference', 'referenceKey',
           'idempotencyKey', 'createdAt', 'createdBy', 'createdByName',
           'auditId', 'status',
           'confirmedActual', 'relatedType', 'relatedRecordId', 'memberId',
@@ -977,7 +980,13 @@ service cloud.firestore {
           || transactionData.type != 'opening_balance'
           && transactionData.amountCents > 0
         )
-        && transactionData.currency == 'BDT'
+        && transactionData.currency is string
+        && transactionData.currency.matches('^[A-Z]{3}$')
+        && (!transactionData.keys().hasAny(['currencyCode']) || transactionData.currencyCode == transactionData.currency)
+        && (!transactionData.keys().hasAny(['currencySymbol']) || transactionData.currencySymbol is string && transactionData.currencySymbol.size() > 0 && transactionData.currencySymbol.size() <= 12)
+        && (!transactionData.keys().hasAny(['currencyVersion']) || transactionData.currencyVersion is int && transactionData.currencyVersion >= 1)
+        && (!transactionData.keys().hasAny(['currencyPeriodId']) || transactionData.currencyPeriodId is string)
+        && (transactionData.currency == 'BDT' || transactionData.currencyPeriodId is string)
         && transactionData.date is string
         && transactionData.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && transactionData.description is string
@@ -1049,8 +1058,8 @@ service cloud.firestore {
           'reconciliationId', 'messId', 'reference', 'date',
           'ledgerBalanceCents', 'physicalBalanceCents', 'differenceCents',
           'note', 'createdBy', 'createdByName', 'createdAt', 'auditId',
-          'adjustmentTransactionId'
-        ])
+          'adjustmentTransactionId', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && data.reconciliationId == reconciliationId
         && data.messId == messId
         && reconciliationId.matches('^[0-9]{8}_[A-Za-z0-9_-]{3,80}$')
@@ -1096,8 +1105,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'messId', 'member', 'memberId', 'amount', 'amountCents', 'method',
           'trxId', 'receiptNo', 'note', 'status', 'date', 'fundTransactionId',
-          'month', 'createdBy', 'createdAt'
-        ])
+          'month', 'createdBy', 'createdAt', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && data.messId == messId
         && data.memberId is string
         && exists(memberPath(messId, data.memberId))
@@ -1196,8 +1205,8 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt', 'status', 'voidReason',
           'lastAuditId', 'messId', 'fundPaymentStatus',
           'fundTransactionId', 'fundPaidAt', 'fundPaidBy',
-          'fundPaidAmountCents'
-        ])
+          'fundPaidAmountCents', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && expense.expenseType == 'fixed'
         && expense.messId == messId
         && expense.title is string
@@ -1453,8 +1462,8 @@ service cloud.firestore {
           'reimbursementPayableCents', 'reimbursementApprovedBy',
           'reimbursementApprovedAt', 'reimbursementTransactionId',
           'reimbursementSettledAt', 'reimbursementSettledBy',
-          'reimbursementSettledCents'
-        ])
+          'reimbursementSettledCents', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && expense.expenseType == 'personal'
         && expense.messId == messId
         && expense.title is string
