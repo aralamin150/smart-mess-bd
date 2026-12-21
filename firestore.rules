@@ -1772,6 +1772,7 @@ service cloud.firestore {
     function isManagerMemberCreate(messId, memberId) {
       let member = request.resource.data;
       return canManageMess(messId)
+        && memberId.matches("^" + messId + "-U[0-9]{3,}$")
         && member.keys().hasOnly([
           'name', 'mobile', 'room', 'rent', 'advance', 'joiningDate',
           'cookBill', 'due', 'status', 'accessStatus', 'invitationEmail',
