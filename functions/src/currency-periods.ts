@@ -87,7 +87,7 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
     const activeId = settings.activeCurrencyPeriodId;
     if (activeId) {
       const activeSnap = await tx.get(db().doc(`messes/${messId}/currencyPeriods/${String(activeId)}`));
-      if (activeSnap.exists && activeSnap.data()?.status === "open") throw new HttpsError("failed-precondition","Close the active currency period before opening another.");
+      if (activeSnap.exists && ["open","closing"].includes(String(activeSnap.data()?.status))) throw new HttpsError("failed-precondition","Finish closing the active currency period before opening another.");
     }
     if (periodSnap.exists) throw new HttpsError("already-exists","This currency period already exists.");
     const previousCurrency = typeof settings.currencyCode === "string" ? settings.currencyCode : "BDT";
@@ -163,7 +163,7 @@ export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
     const activeId=settingsSnap.data()?.activeCurrencyPeriodId;
     if(activeId) {
       const activeSnap=await tx.get(db().doc(`messes/${messId}/currencyPeriods/${String(activeId)}`));
-      if(activeSnap.exists && activeSnap.data()?.status==="open") throw new HttpsError("failed-precondition","Close the current period before reopening another.");
+      if(activeSnap.exists && ["open","closing"].includes(String(activeSnap.data()?.status))) throw new HttpsError("failed-precondition","Finish closing the current period before reopening another.");
     }
     tx.update(periodRef,{status:"open",endDate:null,reopenedAt:FieldValue.serverTimestamp(),reopenedBy:actor.uid,reopenReason});
     tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,countryCode:periodSnap.data()?.countryCode,currencyVersion:periodSnap.data()?.sequence,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
