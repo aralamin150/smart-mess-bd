@@ -91,12 +91,15 @@ export const openCurrencyPeriod = onCall(OPTIONS, async (request) => {
     }
     if (periodSnap.exists) throw new HttpsError("already-exists","This currency period already exists.");
     const previousCurrency = typeof settings.currencyCode === "string" ? settings.currencyCode : "BDT";
-    const currentVersion=Number.isSafeInteger(settings.currencyVersion) && Number(settings.currencyVersion)>=1
+    const configuredVersion=Number.isSafeInteger(settings.currencyVersion) && Number(settings.currencyVersion)>=1
       ? Number(settings.currencyVersion) : 1;
+    const configuredCounter=Number.isSafeInteger(settings.currencyVersionCounter) && Number(settings.currencyVersionCounter)>=1
+      ? Number(settings.currencyVersionCounter) : configuredVersion;
+    const currentVersion=Math.max(configuredVersion,configuredCounter);
     if(currentVersion>=10000) throw new HttpsError("failed-precondition","Currency period version limit reached.");
     const record = {periodId,messId,currencyCode,currencySymbol,countryCode,startDate,endDate:null,status:"open",sequence:currentVersion+1,previousPeriodId:activeId ?? null,previousCurrencyCode:previousCurrency,openedAt:FieldValue.serverTimestamp(),openedBy:actor.uid,openedByName:actor.name,createdAt:FieldValue.serverTimestamp()};
     tx.create(periodRef,record);
-    tx.set(settingsRef,{currencyCode,currency:currencySymbol,countryCode,currencyVersion:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.set(settingsRef,{currencyCode,currency:currencySymbol,countryCode,currencyVersion:record.sequence,currencyVersionCounter:record.sequence,activeCurrencyPeriodId:periodId,currencyEffectiveAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"opened",actorUid:actor.uid,actorRole:actor.role,reason:typeof data.reason==="string"?data.reason.slice(0,500):"New currency period",before:{currencyCode:previousCurrency},after:{currencyCode},createdAt:FieldValue.serverTimestamp()});
     return {periodId,currencyCode,status:"open"};
   });
@@ -106,7 +109,7 @@ export const closeCurrencyPeriod = onCall(OPTIONS, async request => {
   const data=input(request.data), messId=id(data.messId,"messId"), periodId=id(data.periodId,"periodId"), actor=await actorFor(request,messId), closeReason=reason(data.reason);
   const periodRef=db().doc(`messes/${messId}/currencyPeriods/${periodId}`), settingsRef=db().doc(`messes/${messId}/settings/mess_settings`), auditRef=db().collection(`messes/${messId}/currencyPeriodAudit`).doc();
   const endDate=typeof data.endDate==="string"?data.endDate:new Date().toISOString().slice(0,10);
-  if(!isValidIsoDate(endDate)) throw new HttpsError("invalid-argument","A valid end date is required.");
+  if(!isValidIsoDate(endDate) || endDate > new Date().toISOString().slice(0,10)) throw new HttpsError("invalid-argument","A valid end date not later than today is required.");
   // First acquire a close lock. New entries must be rejected while the period is closing.
   const lockedPeriod = await db().runTransaction(async tx=>{
     const [periodSnap,settingsSnap]=await Promise.all([tx.get(periodRef),tx.get(settingsRef)]);
@@ -165,8 +168,14 @@ export const reopenCurrencyPeriod = onCall(OPTIONS, async request => {
       const activeSnap=await tx.get(db().doc(`messes/${messId}/currencyPeriods/${String(activeId)}`));
       if(activeSnap.exists && ["open","closing"].includes(String(activeSnap.data()?.status))) throw new HttpsError("failed-precondition","Finish closing the current period before reopening another.");
     }
+    const settings=settingsSnap.data() ?? {};
+    const configuredVersion=Number.isSafeInteger(settings.currencyVersion) && Number(settings.currencyVersion)>=1
+      ? Number(settings.currencyVersion) : Number(periodSnap.data()?.sequence) || 1;
+    const configuredCounter=Number.isSafeInteger(settings.currencyVersionCounter) && Number(settings.currencyVersionCounter)>=1
+      ? Number(settings.currencyVersionCounter) : configuredVersion;
+    const versionCounter=Math.max(configuredVersion,configuredCounter,Number(periodSnap.data()?.sequence) || 1);
     tx.update(periodRef,{status:"open",endDate:null,reopenedAt:FieldValue.serverTimestamp(),reopenedBy:actor.uid,reopenReason});
-    tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,countryCode:periodSnap.data()?.countryCode,currencyVersion:periodSnap.data()?.sequence,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
+    tx.set(settingsRef,{currencyCode:periodSnap.data()?.currencyCode,currency:periodSnap.data()?.currencySymbol,countryCode:periodSnap.data()?.countryCode,currencyVersion:periodSnap.data()?.sequence,currencyVersionCounter:versionCounter,activeCurrencyPeriodId:periodId,updatedAt:FieldValue.serverTimestamp(),updatedBy:actor.uid},{merge:true});
     tx.create(auditRef,{messId,periodId,action:"reopened",actorUid:actor.uid,actorRole:actor.role,reason:reopenReason,before:{status:"closed"},after:{status:"open"},createdAt:FieldValue.serverTimestamp()});
     return {periodId,status:"open"};
   });
