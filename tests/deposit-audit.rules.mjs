@@ -31,7 +31,7 @@ function audit(messId,depositId,auditId,action,uid,role="manager"){
     action,before:{amountCents:2500},after:action==="legacy_deposit_edited"?{amountCents:3000}:null,
     reason:"Rules emulator audit fixture",createdAt:serverTimestamp()};
 }
-test("Legacy deposit edit and delete require paired immutable Fund audit events",async()=>{
+test("Legacy deposits allow audited Admin edits but never allow deletion",async()=>{
   const uid=`manager-${randomUUID()}`;
   const messId=`legacy-audit-${randomUUID()}`, depositId="legacy-1";
   await seed(messId,depositId,uid);
@@ -49,13 +49,9 @@ test("Legacy deposit edit and delete require paired immutable Fund audit events"
     tx.set(doc(adminDb,`messes/${messId}/membershipAudit/${editAuditId}`),
       audit(messId,depositId,editAuditId,"legacy_deposit_edited","admin","admin"));
   }));
-  const deleteAuditId=`legacy-deposit-delete-${depositId}`;
   await assertFails((async()=>{await runTransaction(db,async(tx)=>tx.delete(depositRef));})());
-  await assertSucceeds(runTransaction(adminDb,async(tx)=>{
-    tx.delete(doc(adminDb,depositRef.path));
-    tx.set(doc(adminDb,`messes/${messId}/membershipAudit/${deleteAuditId}`),
-      audit(messId,depositId,deleteAuditId,"legacy_deposit_deleted","admin","admin"));
-  }));
+  await assertFails((async()=>{await runTransaction(adminDb,async(tx)=>tx.delete(doc(adminDb,depositRef.path)));})());
+  assert.equal((await getDocFromServer(doc(adminDb,depositRef.path))).exists(),true);
 });
 
 test("Closed currency periods block legacy deposit edits and deletes",async()=>{
