@@ -162,8 +162,16 @@ service cloud.firestore {
     }
 
     function currencyPeriodIsOpen(messId, data) {
-      return !data.keys().hasAny(['currencyPeriodId'])
-        || (data.currencyPeriodId is string && currencyPeriodMatches(messId, data));
+      let settings = get(
+        /databases/$(database)/documents/messes/$(messId)/settings/mess_settings
+      );
+      let activePeriodId = settings == null
+        ? null
+        : settings.data.get('activeCurrencyPeriodId', null);
+      return activePeriodId == null
+        ? !data.keys().hasAny(['currencyPeriodId'])
+        : data.get('currencyPeriodId', null) == activePeriodId
+          && currencyPeriodMatches(messId, data);
     }
 
     function accountingPeriodIsOpen(messId, data) {
