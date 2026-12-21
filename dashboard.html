@@ -843,6 +843,26 @@ Next ▶
 <script src="assets/js/toast.js"></script>
 
 <script src="assets/js/loader.js"></script>
+<script>
+(() => {
+  const loader = document.getElementById("loader");
+  const message = document.createElement("p");
+  message.id = "dashboardStartupError";
+  message.hidden = true;
+  message.setAttribute("role", "alert");
+  message.style.cssText = "max-width: min(92vw, 560px); margin: 18px auto 0; text-align: center; color: #fff;";
+  message.innerHTML = 'ড্যাশবোর্ড চালু হতে দেরি হচ্ছে। ইন্টারনেট ও Firebase সংযোগ পরীক্ষা করুন। <a href="login.html" style="color:#fff;text-decoration:underline">লগইন পেজে ফিরুন</a> অথবা <button type="button" id="dashboardRetry" style="border:0;border-radius:6px;padding:5px 10px">আবার চেষ্টা করুন</button>';
+  loader?.querySelector(".spinner-box")?.append(message);
+  document.getElementById("dashboardRetry")?.addEventListener("click", () => window.location.reload());
+  window.setTimeout(() => {
+    if (document.body.classList.contains("dashboard-auth-pending")) {
+      message.hidden = false;
+      const heading = loader?.querySelector("h4");
+      if (heading) heading.textContent = "Dashboard could not finish loading";
+    }
+  }, 20000);
+})();
+</script>
 <script type="module" src="assets/js/dashboard.js"></script>
 <script type="module" src="assets/js/bazar-duty.js"></script>
 <script type="module" src="assets/js/notifications.js"></script>
