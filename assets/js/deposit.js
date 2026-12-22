@@ -133,6 +133,11 @@ const authReady = new Promise((resolve)=>{
 // SAFE FUNCTION
 // ==========================
 
+function localDateInputValue(){
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
+}
+
 function setText(
 element,
 value
@@ -643,7 +648,7 @@ if(depositForm){
         });
       });
       depositForm.reset();
-      depositDate.value = new Date().toISOString().split("T")[0];
+      depositDate.value = localDateInputValue();
       document.getElementById("depositActualConfirmation").hidden = false;
       document.getElementById("depositActualConfirmed").required = true;
       submitButton.innerHTML = '<i class="fas fa-save"></i> Save Deposit';
@@ -1047,17 +1052,7 @@ window.editDeposit = editDeposit;
 // AUTO DATE
 // ==========================
 
-if(depositDate){
-
-depositDate.value =
-
-new Date()
-
-.toISOString()
-
-.split("T")[0];
-
-}
+if(depositDate){ depositDate.value = localDateInputValue(); }
 
 
 // ==========================
