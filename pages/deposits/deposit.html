@@ -418,7 +418,7 @@ Member
 
 <select
 id="memberName"
-class="form-control"
+class="form-select"
 required>
 
 <option>
@@ -428,6 +428,7 @@ Select Member
 </option>
 
 </select>
+<div id="memberDepositContext" class="form-text mt-1" aria-live="polite">Select a member to view their current deposit context.</div>
 
 </div>
 
@@ -476,7 +477,7 @@ Payment Method
 
 <select
 id="paymentMethod"
-class="form-control">
+class="form-select">
 
 <option>
 
@@ -601,13 +602,24 @@ Save Deposit
 <div class="card mb-3">
 
 <div class="card-body">
-
-<input
-type="text"
-id="searchPayment"
-class="form-control"
-placeholder="🔍 Search Member / Receipt No">
-
+<div class="row g-2 mb-3" id="depositFilterBar">
+  <div class="col-md-3"><label class="form-label" for="depositFilterMember">Member</label><select id="depositFilterMember" class="form-select"><option value="">All members</option></select></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterFrom">From date</label><input id="depositFilterFrom" class="form-control" type="date"></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterTo">To date</label><input id="depositFilterTo" class="form-control" type="date"></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterMethod">Method</label><select id="depositFilterMethod" class="form-select"><option value="">All methods</option><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div>
+  <div class="col-md-3"><label class="form-label" for="depositFilterStatus">Status</label><select id="depositFilterStatus" class="form-select"><option value="">All statuses</option><option value="PAID">Paid</option><option value="legacy">Legacy / Unverified</option></select></div>
+</div>
+<div class="input-group mb-3">
+  <input type="search" id="searchPayment" class="form-control" placeholder="🔍 Search member, receipt or transaction ID">
+  <button type="button" id="clearDepositFilters" class="btn btn-outline-secondary">Clear filters</button>
+</div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <small id="depositFilterSummary" class="text-muted" aria-live="polite">All deposits</small>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" id="printDepositReport" class="btn btn-outline-dark btn-sm"><i class="fas fa-print me-1"></i>Print filtered report</button>
+    <button type="button" id="shareDepositReport" class="btn btn-outline-primary btn-sm"><i class="fas fa-share-nodes me-1"></i>Share report</button>
+  </div>
+</div>
 </div>
 
 </div>
@@ -826,7 +838,7 @@ new Date()
 
 <script src="../../assets/js/language.js"></script>
 
-<script src="../../assets/js/sidebar.js"></script>
+<script src="../../assets/js/sidebar.js" data-desktop-sidebar></script>
 <script src="../../assets/js/display-controls.js"></script>
 <script type="module" src="../../assets/js/report-export.js"></script>
 </body>
