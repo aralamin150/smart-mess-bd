@@ -123,6 +123,24 @@ loginForm.addEventListener("submit", async(event)=>{
     failureMessage = "অ্যাকাউন্টের প্রোফাইল চালু করা যায়নি। পুরোনো অ্যাকাউন্ট হলে ইমেইল ও ইউজারনেম যাচাইয়ের জন্য অ্যাডমিনের সঙ্গে যোগাযোগ করুন।";
     const profile = await withStartupTimeout(loadOrLinkProfile(db, credential.user), "Account profile", 15000);
     if(!profile){
+      let pendingRegistration = null;
+      try{
+        pendingRegistration = JSON.parse(localStorage.getItem("smartMessPendingRegistration") || "null");
+      }catch{
+        pendingRegistration = null;
+      }
+      if(
+        pendingRegistration &&
+        typeof pendingRegistration.email === "string" &&
+        pendingRegistration.email.trim().toLowerCase() === credential.user.email?.trim().toLowerCase()
+      ){
+        failureMessage = "ইমেইল যাচাই সম্পন্ন হয়েছে। মেস তৈরির তথ্য শেষ করতে নিবন্ধন ফর্মে নেওয়া হচ্ছে।";
+        await clearSignIn();
+        window.location.replace("mess-register.html?resume=1");
+        redirecting = true;
+        return;
+      }
+      failureMessage = "ইমেইল যাচাই হয়েছে, কিন্তু মেস তৈরির ধাপ অসম্পূর্ণ। Create Mess Account-এ গিয়ে একই ইমেইল ও পাসওয়ার্ড দিয়ে মেসের তথ্য পূরণ করে নিবন্ধন শেষ করুন।";
       throw new Error("No approved account profile.");
     }
 
