@@ -102,7 +102,9 @@
 
   document.body.prepend(header, sidebar);
 
-  document.body.append(bottomNav);\n\n  const menuButton = header.querySelector('button');
+  document.body.append(bottomNav);
+
+  const menuButton = header.querySelector('button');
   const closeButton = sidebar.querySelector('button');
   function setMenuOpen(open){
     if(open){
@@ -122,7 +124,8 @@
     }
   }
 
-  menuButton.addEventListener('click', ()=>setMenuOpen(true));\n  moreButton.addEventListener('click', ()=>setMenuOpen(true));
+  menuButton.addEventListener('click', ()=>setMenuOpen(true));
+  moreButton.addEventListener('click', ()=>setMenuOpen(true));
   closeButton.addEventListener('click', ()=>setMenuOpen(false));
   sidebar.addEventListener('cancel', (event)=>{
     event.preventDefault();
