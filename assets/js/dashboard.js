@@ -1124,7 +1124,25 @@ try{
     window.location.replace("pages/members/dashboard.html");
     return;
   }
-  dashboardProfile = { ...profile, ...selectedMembership, uid: user.uid, messId: selectedMessId };
+  let messSubscription = {};
+  try{
+    const messSnapshot = await withDashboardStartupTimeout(
+      getDoc(doc(db, "messes", selectedMessId)),
+      10000
+    );
+    if(messSnapshot.exists()) messSubscription = messSnapshot.data();
+  }catch(subscriptionReadError){
+    console.warn("Mess subscription summary could not be read:", subscriptionReadError);
+  }
+  const profileWithSubscription = {
+    ...profile,
+    messName: profile.messName || messSubscription.name,
+    subscription: profile.subscription || messSubscription.subscription,
+    subscriptionPlan: profile.subscriptionPlan || messSubscription.subscriptionPlan,
+    subscriptionStatus: profile.subscriptionStatus || messSubscription.subscriptionStatus,
+    subscriptionExpiresAt: profile.subscriptionExpiresAt || messSubscription.subscriptionExpiresAt
+  };
+  dashboardProfile = { ...profileWithSubscription, ...selectedMembership, uid: user.uid, messId: selectedMessId };
   renderDashboardSubscription(dashboardProfile);
   const switcherWrap = document.getElementById('messSwitcherWrap');
   const switcher = document.getElementById('messSwitcher');
