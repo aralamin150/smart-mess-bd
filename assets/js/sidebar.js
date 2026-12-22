@@ -118,10 +118,22 @@
   }
 
   function syncLayout(){
-    setMenuOpen(false);
-    if(desktopSidebar && !mobileLayout.matches){
-      sidebar.show();
+    if(mobileLayout.matches){
+      if(sidebar.open) sidebar.close();
+      sidebar.style.display = "";
+      header.hidden = false;
+    }else if(desktopSidebar){
+      header.hidden = true;
+      sidebar.style.display = "block";
+      if(!sidebar.open){
+        try{ sidebar.show(); }catch(error){ sidebar.setAttribute("open",""); }
+      }
+    }else{
+      header.hidden = false;
+      if(sidebar.open) sidebar.close();
     }
+    menuButton.setAttribute("aria-expanded", String(mobileLayout.matches && sidebar.open));
+    document.body.classList.toggle("mobile-menu-open", mobileLayout.matches && sidebar.open);
   }
 
   menuButton.addEventListener('click', ()=>setMenuOpen(true));
