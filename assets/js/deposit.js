@@ -536,6 +536,7 @@ if(depositForm){
         return;
       }
 
+      ensureCashDepositReference();
       const { user, messId, profile, currencyContext } = await requireFundManager();
       const reference = normalizeFundReference(trxId.value).toLowerCase();
       if(!document.getElementById("depositActualConfirmed").checked){
@@ -669,6 +670,12 @@ if(depositForm){
 // ==========================
 // LOAD DEPOSITS
 // ==========================
+
+function ensureCashDepositReference(){
+  if(paymentMethod?.value !== "Cash" || !trxId || trxId.value.trim()) return;
+  const stamp = localDateInputValue().replaceAll("-","");
+  trxId.value = `CASH-${stamp}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+}
 
 function renderSelectedMemberContext(){
   const target = document.getElementById("memberDepositContext");
@@ -1015,6 +1022,8 @@ document.getElementById("clearDepositFilters")?.addEventListener("click",()=>{de
 document.getElementById("printDepositReport")?.addEventListener("click",printFilteredDepositReport);
 document.getElementById("shareDepositReport")?.addEventListener("click",shareFilteredDepositReport);
 memberName?.addEventListener("change",renderSelectedMemberContext);
+paymentMethod?.addEventListener("change",ensureCashDepositReference);
+ensureCashDepositReference();
 
 // ==========================
 // VIEW RECEIPT
