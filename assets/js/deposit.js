@@ -672,9 +672,18 @@ if(depositForm){
 // ==========================
 
 function ensureCashDepositReference(){
-  if(paymentMethod?.value !== "Cash" || !trxId || trxId.value.trim()) return;
+  if(!trxId || !paymentMethod) return;
+  if(paymentMethod.value !== "Cash"){
+    if(trxId.dataset.autoCash === "true"){
+      trxId.value = "";
+      delete trxId.dataset.autoCash;
+    }
+    return;
+  }
+  if(trxId.value.trim()) return;
   const stamp = localDateInputValue().replaceAll("-","");
   trxId.value = `CASH-${stamp}-${crypto.randomUUID().slice(0,8).toUpperCase()}`;
+  trxId.dataset.autoCash = "true";
 }
 
 function renderSelectedMemberContext(){
@@ -1022,6 +1031,7 @@ document.getElementById("clearDepositFilters")?.addEventListener("click",()=>{de
 document.getElementById("printDepositReport")?.addEventListener("click",printFilteredDepositReport);
 document.getElementById("shareDepositReport")?.addEventListener("click",shareFilteredDepositReport);
 memberName?.addEventListener("change",renderSelectedMemberContext);
+trxId?.addEventListener("input",()=>{delete trxId.dataset.autoCash;});
 paymentMethod?.addEventListener("change",ensureCashDepositReference);
 ensureCashDepositReference();
 
