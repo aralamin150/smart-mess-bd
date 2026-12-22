@@ -1149,7 +1149,10 @@ try{
   const profileWithSubscription = {
     ...profile,
     messName: profile.messName || messSubscription.name,
-    subscription: profile.subscription || messSubscription.subscription,
+    subscription: {
+      ...(messSubscription.subscription && typeof messSubscription.subscription === "object" ? messSubscription.subscription : {}),
+      ...(profile.subscription && typeof profile.subscription === "object" ? profile.subscription : {})
+    },
     subscriptionPlan: profile.subscriptionPlan || messSubscription.subscriptionPlan,
     subscriptionStatus: profile.subscriptionStatus || messSubscription.subscriptionStatus,
     subscriptionExpiresAt: profile.subscriptionExpiresAt || messSubscription.subscriptionExpiresAt
