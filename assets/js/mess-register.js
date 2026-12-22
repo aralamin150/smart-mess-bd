@@ -17,6 +17,21 @@ const registrationApp = getApps().find(
 const registrationAuth = getAuth(registrationApp);
 const registrationDb = getFirestore(registrationApp);
 const registerForm = document.getElementById("messRegisterForm");
+const pendingRegistrationKey = "smartMessPendingRegistration";
+try{
+  const pending = JSON.parse(localStorage.getItem(pendingRegistrationKey) || "null");
+  if(pending && typeof pending === "object"){
+    for(const [id,key] of [["managerName","managerName"],["messName","messName"],["email","email"],["messCountry","countryCode"],["messCurrency","currencyCode"],["messLanguage","language"]]){
+      const field = document.getElementById(id);
+      if(field && typeof pending[key] === "string" && !field.value) field.value = pending[key];
+    }
+  }
+}catch{
+  // The registration form remains usable when browser storage is unavailable.
+}
+if(new URLSearchParams(window.location.search).get("resume") === "1"){
+  showToast("ইমেইল যাচাই সম্পন্ন। একই তথ্য দিয়ে মেস নিবন্ধন শেষ করুন।", "success");
+}
 const countrySelect = document.getElementById("messCountry");
 const currencySelect = document.getElementById("messCurrency");
 countrySelect.addEventListener("change", ()=>{
@@ -57,6 +72,19 @@ registerForm.addEventListener("submit", async(event)=>{
     return;
   }
 
+  try{
+    localStorage.setItem(pendingRegistrationKey, JSON.stringify({
+      managerName: username,
+      messName,
+      email,
+      countryCode: countrySelect.value,
+      currencyCode: currencySelect.value,
+      language: document.getElementById("messLanguage").value
+    }));
+  }catch{
+    // Registration can continue without a local draft.
+  }
+
   const submitButton = registerForm.querySelector('button[type="submit"]');
   if(submitButton.disabled){
     return;
@@ -86,6 +114,9 @@ registerForm.addEventListener("submit", async(event)=>{
   if(!result){
     submitButton.disabled = false;
     return;
+  }
+  if(result.user?.emailVerified && result.recordPlan){
+    localStorage.removeItem(pendingRegistrationKey);
   }
   localStorage.setItem("language", document.getElementById("messLanguage").value);
   showToast(managerRegistrationMessage(result), result.verificationError ? "error" : "success");
