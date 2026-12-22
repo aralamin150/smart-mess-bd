@@ -146,13 +146,15 @@ function renderDashboardSubscription(profile){
     ? profile.subscription : {};
   const plan = subscription.planName || subscription.plan || profile?.subscriptionPlan || "Not assigned";
   const status = String(subscription.status || profile?.subscriptionStatus || "active").replaceAll("_", " ");
-  const expiryValue = subscription.expiresAt || profile?.subscriptionExpiresAt || null;
-  let expiryText = "No expiry set";
+  const expiryValue = subscription.expiresAt || subscription.validUntil || subscription.endDate || profile?.subscriptionExpiresAt || profile?.subscription?.expiresAt || null;
+  let expiryText = "Expiry not configured by Admin";
   if(expiryValue){
-    const expiryDate = expiryValue?.toDate ? expiryValue.toDate() : new Date(expiryValue);
+    const expiryDate = expiryValue?.toDate ? expiryValue.toDate() : (typeof expiryValue === "number" ? new Date(expiryValue) : new Date(expiryValue));
     if(!Number.isNaN(expiryDate.getTime())){
       const days = Math.ceil((expiryDate.getTime() - Date.now()) / 86400000);
       expiryText = expiryDate.toLocaleDateString("en-GB") + (days >= 0 ? ` · ${days} days left` : " · Expired");
+    }else{
+      expiryText = "Expiry date is invalid";
     }
   }
   setText(document.getElementById("dashboardSubscriptionPlan"), plan);
