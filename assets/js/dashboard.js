@@ -473,12 +473,22 @@ setText(document.getElementById('averageMealsPerMember'), activeMembers > 0 ? (t
 // ====================
 
 const mealRateCents = mealSummary.mealRateCents;
-setText(
-  mealRateText,
-  mealRateCents === null
-    ? 'Unavailable'
-    : `${formatCents(mealRateCents)} ৳`
-);
+const mealRateTitle = document.getElementById("mealRateTitle");
+const mealRateNote = document.getElementById("mealRateNote");
+if(mealRateCents !== null){
+  setText(mealRateText, `${formatCents(mealRateCents)} ৳`);
+  setText(mealRateTitle, "Verified Meal Rate");
+  setText(mealRateNote, "Based on verified monthly food cost");
+}else if(totalMeals > 0 && foodExpense > 0){
+  const estimatedRate = foodExpense / totalMeals;
+  setText(mealRateText, `${estimatedRate.toFixed(2)} ৳`);
+  setText(mealRateTitle, "Estimated Meal Rate");
+  setText(mealRateNote, "Provisional: food expenses ÷ meal units; not a closed monthly rate");
+}else{
+  setText(mealRateText, "Not available");
+  setText(mealRateTitle, "Meal Rate");
+  setText(mealRateNote, mealSummary.warnings?.[0] || "Add meal and food-cost records first");
+}
 
 
 // ====================
