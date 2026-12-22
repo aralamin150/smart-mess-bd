@@ -117,6 +117,8 @@ let editDepositId = null;
 let editedDeposit = null;
 let depositMembers = [];
 let depositBusy = false;
+let filteredDepositRows = [];
+const depositFilterIds = ["depositFilterMember","depositFilterFrom","depositFilterTo","depositFilterMethod","depositFilterStatus"];
 
 const authReady = new Promise((resolve)=>{
   let unsubscribe = ()=>{};
@@ -198,7 +200,16 @@ depositMembers.forEach((member)=>{
     option.disabled = !["Active", "active"].includes(member.status);
     memberName.appendChild(option);
   });
+  const filterMember = document.getElementById("depositFilterMember");
+  if(filterMember){
+    const previous = filterMember.value;
+    filterMember.replaceChildren(new Option("All members",""));
+    depositMembers.slice().sort((a,b)=>String(a.name || "").localeCompare(String(b.name || "")))
+      .forEach(member=>filterMember.add(new Option(member.name || "Unnamed member",member.id)));
+    filterMember.value = previous;
+  }
   renderBulkDepositMembers();
+  renderSelectedMemberContext();
 
 }catch(error){
 
@@ -654,6 +665,46 @@ if(depositForm){
 // LOAD DEPOSITS
 // ==========================
 
+function renderSelectedMemberContext(){
+  const target = document.getElementById("memberDepositContext");
+  if(!target) return;
+  const member = depositMembers.find(item=>item.id === memberName?.value);
+  if(!member){target.textContent="Select a member to view current due, advance and room. Enter only the amount actually received.";return;}
+  const due=Number(member.due||0),advance=Number(member.advance||0),room=member.roomNumber??member.roomNo??member.room??"Not set";
+  target.textContent=`Room: ${room} · Current due: ${due.toFixed(2)} ৳ · Advance: ${advance.toFixed(2)} ৳. Payment amount must match money actually received.`;
+}
+function currentDepositFilters(){
+  return {memberId:document.getElementById("depositFilterMember")?.value||"",from:document.getElementById("depositFilterFrom")?.value||"",to:document.getElementById("depositFilterTo")?.value||"",method:document.getElementById("depositFilterMethod")?.value||"",status:document.getElementById("depositFilterStatus")?.value||"",search:String(searchPayment?.value||"").trim().toLowerCase()};
+}
+function depositMatchesFilters(deposit,filters){
+  const member=depositMembers.find(item=>item.id===deposit.memberId);
+  const name=String(deposit.member||member?.name||"").toLowerCase(),receipt=String(deposit.receiptNo||"").toLowerCase(),reference=String(deposit.trxId||"").toLowerCase(),date=String(deposit.date||"").slice(0,10),method=String(deposit.method||"Cash");
+  const paid=Boolean(deposit.fundTransactionId)||String(deposit.status||"").toUpperCase()==="PAID";
+  if(filters.memberId&&deposit.memberId!==filters.memberId&&member?.id!==filters.memberId)return false;
+  if(filters.from&&date<filters.from)return false;if(filters.to&&date>filters.to)return false;
+  if(filters.method&&method!==filters.method)return false;if(filters.status==="PAID"&&!paid)return false;if(filters.status==="legacy"&&paid)return false;
+  if(filters.search&&![name,receipt,reference].some(value=>value.includes(filters.search)))return false;
+  return true;
+}
+function updateDepositFilterSummary(rows){
+  const target=document.getElementById("depositFilterSummary");if(!target)return;
+  const active=Object.values(currentDepositFilters()).some(Boolean),total=rows.reduce((sum,item)=>sum+Number(item.amount||0),0);
+  target.textContent=`${rows.length} matching records · ${total.toFixed(2)} ৳ · ${active?"Filters applied":"All deposits"}`;
+}
+function buildDepositReportText(){
+  const rows=filteredDepositRows,lines=["Smart Mess BD — Deposit Report",`Generated: ${new Date().toLocaleString("en-GB")}`,`Records: ${rows.length}`,`Total: ${rows.reduce((sum,item)=>sum+Number(item.amount||0),0).toFixed(2)} ৳`,"","Date | Member | Method | Reference | Amount | Status"];
+  rows.forEach(item=>lines.push([item.date||"-",item.member||"-",item.method||"Cash",item.receiptNo||item.trxId||"-",`${Number(item.amount||0).toFixed(2)} ৳`,item.fundTransactionId?"Paid":(item.status||"Legacy / Unverified")].join(" | ")));
+  return lines.join("\n");
+}
+function printFilteredDepositReport(){
+  const popup=window.open("","_blank","width=900,height=700");if(!popup){alert("Allow pop-ups to print the deposit report.");return;}
+  const safe=buildDepositReportText().replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Deposit Report</title><style>body{font:14px Arial;padding:28px;color:#172033}pre{white-space:pre-wrap;line-height:1.6}</style></head><body><h1>Smart Mess BD — Deposit Report</h1><pre>${safe}</pre><script>window.onload=()=>window.print()<\\/script></body></html>`);popup.document.close();
+}
+async function shareFilteredDepositReport(){
+  const report=buildDepositReportText();if(navigator.share){try{await navigator.share({title:"Smart Mess BD Deposit Report",text:report});return;}catch(error){if(error.name==="AbortError")return;}}
+  try{await navigator.clipboard.writeText(report);alert("Deposit report copied. You can paste and share it.");}catch{alert("Sharing is unavailable in this browser. Use Print filtered report instead.");}
+}
 async function loadDeposits(){
 
 if(!depositTable){
@@ -685,17 +736,7 @@ new Date()
 
 .split('T')[0];
 
-const search =
-
-searchPayment
-
-?
-
-searchPayment.value.toLowerCase()
-
-:
-
-'';
+const filters = currentDepositFilters();
 
 try{
 
@@ -750,30 +791,14 @@ a.createdAt || 0
 )
 
 );
+filteredDepositRows=payments.filter(deposit=>depositMatchesFilters(deposit,filters));
+updateDepositFilterSummary(filteredDepositRows);
 
 payments.forEach(
 
 (deposit)=>{
 
-if(
-
-search &&
-
-!String(deposit.member || "")
-
-.toLowerCase()
-
-.includes(
-
-search
-
-)
-
-){
-
-return;
-
-}
+if(!depositMatchesFilters(deposit,filters)) return;
 
 const belongsToDisplayedPeriod = displayPeriodId
   ? deposit.currencyPeriodId === displayPeriodId
@@ -976,17 +1001,12 @@ alert(
 // SEARCH
 // ==========================
 
-if(searchPayment){
-
-searchPayment.addEventListener(
-
-'keyup',
-
-loadDeposits
-
-);
-
-}
+if(searchPayment)searchPayment.addEventListener("input",loadDeposits);
+depositFilterIds.forEach(id=>document.getElementById(id)?.addEventListener("change",loadDeposits));
+document.getElementById("clearDepositFilters")?.addEventListener("click",()=>{depositFilterIds.forEach(id=>{const field=document.getElementById(id);if(field)field.value="";});if(searchPayment)searchPayment.value="";loadDeposits();});
+document.getElementById("printDepositReport")?.addEventListener("click",printFilteredDepositReport);
+document.getElementById("shareDepositReport")?.addEventListener("click",shareFilteredDepositReport);
+memberName?.addEventListener("change",renderSelectedMemberContext);
 
 // ==========================
 // VIEW RECEIPT
