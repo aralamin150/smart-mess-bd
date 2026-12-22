@@ -95,6 +95,16 @@ box-shadow:
 
 }
 
+@media print{
+  body{background:#fff!important}
+  #sidebar,.mobile-navbar,.mobile-bottom-nav,#depositFilterBar,#searchPayment,#clearDepositFilters,#printDepositReport,#shareDepositReport,.header-card .btn,.card-header button{display:none!important}
+  .main-card,.card{box-shadow:none!important;border:1px solid #ddd!important}
+  .table{font-size:10px}
+  .table th,.table td{padding:5px!important}
+}
+#depositFilterBar .form-control,#depositFilterBar .form-select{height:44px}
+#memberDepositContext{line-height:1.45;color:#526070}
+#depositFilterSummary{font-weight:600}
 </style>
 
 <link rel="stylesheet" href="../../assets/css/responsive.css">
