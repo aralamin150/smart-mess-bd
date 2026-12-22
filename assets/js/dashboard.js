@@ -141,6 +141,30 @@ value;
 // DASHBOARD LOAD
 // =====================================
 
+function renderDashboardSubscription(profile){
+  const subscription = profile?.subscription && typeof profile.subscription === "object"
+    ? profile.subscription : {};
+  const plan = subscription.planName || subscription.plan || profile?.subscriptionPlan || "Not assigned";
+  const status = String(subscription.status || profile?.subscriptionStatus || "active").replaceAll("_", " ");
+  const expiryValue = subscription.expiresAt || profile?.subscriptionExpiresAt || null;
+  let expiryText = "No expiry set";
+  if(expiryValue){
+    const expiryDate = expiryValue?.toDate ? expiryValue.toDate() : new Date(expiryValue);
+    if(!Number.isNaN(expiryDate.getTime())){
+      const days = Math.ceil((expiryDate.getTime() - Date.now()) / 86400000);
+      expiryText = expiryDate.toLocaleDateString("en-GB") + (days >= 0 ? ` · ${days} days left` : " · Expired");
+    }
+  }
+  setText(document.getElementById("dashboardSubscriptionPlan"), plan);
+  setText(document.getElementById("dashboardSubscriptionStatus"), status);
+  setText(document.getElementById("dashboardSubscriptionExpiry"), expiryText);
+  const statusNode = document.getElementById("dashboardSubscriptionStatus");
+  if(statusNode){
+    statusNode.classList.toggle("text-danger", ["expired","suspended","cancelled"].includes(status.toLowerCase()));
+    statusNode.classList.toggle("text-success", ["active","trial","paid"].includes(status.toLowerCase()));
+  }
+}
+
 async function loadDashboard(){
 
 try{
@@ -1101,6 +1125,7 @@ try{
     return;
   }
   dashboardProfile = { ...profile, ...selectedMembership, uid: user.uid, messId: selectedMessId };
+  renderDashboardSubscription(dashboardProfile);
   const switcherWrap = document.getElementById('messSwitcherWrap');
   const switcher = document.getElementById('messSwitcher');
   if(switcher && switcherWrap){
