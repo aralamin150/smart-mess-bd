@@ -704,7 +704,10 @@ function buildDepositReportText(){
 function printFilteredDepositReport(){
   const popup=window.open("","_blank","width=900,height=700");if(!popup){alert("Allow pop-ups to print the deposit report.");return;}
   const safe=buildDepositReportText().replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Deposit Report</title><style>body{font:14px Arial;padding:28px;color:#172033}pre{white-space:pre-wrap;line-height:1.6}</style></head><body><h1>Smart Mess BD — Deposit Report</h1><pre>${safe}</pre><script>window.onload=()=>window.print()<\\/script></body></html>`);popup.document.close();
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Deposit Report</title><style>body{font:14px Arial;padding:28px;color:#172033}pre{white-space:pre-wrap;line-height:1.6}</style></head><body><h1>Smart Mess BD — Deposit Report</h1><pre>${safe}</pre></body></html>`);
+  popup.document.close();
+  popup.focus();
+  popup.print();
 }
 async function shareFilteredDepositReport(){
   const report=buildDepositReportText();if(navigator.share){try{await navigator.share({title:"Smart Mess BD Deposit Report",text:report});return;}catch(error){if(error.name==="AbortError")return;}}
