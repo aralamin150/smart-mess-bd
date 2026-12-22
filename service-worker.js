@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-mess-shell-v5";
+const CACHE_NAME = "smart-mess-shell-v6";
 const FIREBASE_CDN = "https://www.gstatic.com/firebasejs/10.12.2/";
 const EXTERNAL_RUNTIME_HOSTS = new Set([
   "www.gstatic.com",
