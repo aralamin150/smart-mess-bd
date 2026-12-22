@@ -1,5 +1,6 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { doc, getDoc, tenantDoc } from "../../firebase/tenant-data.js";
+import { listMyMessMemberships } from "./backend-client.js";
 import {
   buildMemberDashboardModel,
   resolveMemberDashboardAccess
@@ -16,6 +17,8 @@ const loginLink = document.getElementById("memberLoginLink");
 const dashboardContent = document.getElementById("memberDashboardContent");
 const logoutButton = document.getElementById("memberLogout");
 const activityNotice = document.getElementById("personalActivityNotice");
+const messSwitcherWrap = document.getElementById("memberMessSwitcherWrap");
+const messSwitcher = document.getElementById("memberMessSwitcher");
 
 let authGeneration = 0;
 let unsubscribeAuth = null;
@@ -207,18 +210,74 @@ function updateStoredAccount(profile, user){
 async function loadMemberDashboard(user, generation){
   setLoading();
   const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-  if(!isCurrentRequest(generation, user.uid)){
-    return;
-  }
+  if(!isCurrentRequest(generation, user.uid)) return;
   if(!profileSnapshot.exists()){
     showAccessState("not-accepted", user);
     return;
   }
-
   const profile = profileSnapshot.data();
-  const profileAccess = resolveMemberDashboardAccess(user, profile, null);
+  const memberships = await listMyMessMemberships();
+  if(!isCurrentRequest(generation, user.uid)) return;
+  if(!Array.isArray(memberships) || memberships.length === 0){
+    showAccessState("not-accepted", user);
+    return;
+  }
+  const requestedMessId = sessionStorage.getItem("messId") || localStorage.getItem("messId") || profile.messId;
+  const selected = memberships.find(item => item.messId === requestedMessId) || memberships[0];
+  if(!selected || typeof selected.messId !== "string"){
+    showAccessState("not-accepted", user);
+    return;
+  }
+  if(messSwitcher && messSwitcherWrap){
+    messSwitcher.replaceChildren();
+    memberships.forEach(item=>{
+      const option = document.createElement("option");
+      option.value = item.messId;
+      option.textContent = `${item.messName} — ${item.role}`;
+      option.selected = item.messId === selected.messId;
+      messSwitcher.appendChild(option);
+    });
+    messSwitcherWrap.classList.toggle("d-none", memberships.length < 2);
+    messSwitcher.onchange = ()=>{
+      const next = memberships.find(item => item.messId === messSwitcher.value);
+      if(!next) return;
+      sessionStorage.setItem("messId", next.messId);
+      localStorage.setItem("messId", next.messId);
+      sessionStorage.setItem("userRole", next.role);
+      localStorage.setItem("userRole", next.role);
+      const memberMode = next.role === "viewer" && typeof next.memberId === "string";
+      sessionStorage.setItem("accountType", memberMode ? "mess_member" : "user");
+      localStorage.setItem("accountType", memberMode ? "mess_member" : "user");
+      if(memberMode){
+        sessionStorage.setItem("memberId", next.memberId);
+        localStorage.setItem("memberId", next.memberId);
+      }else{
+        sessionStorage.removeItem("memberId");
+        localStorage.removeItem("memberId");
+      }
+      window.location.reload();
+    };
+  }
+  const selectedMemberId = selected.memberId ||
+    (profile.messId === selected.messId ? profile.memberId : null);
+  if(selected.role !== "viewer" || typeof selectedMemberId !== "string" || !selected.invitationId){
+    const nextProfile = { ...profile, ...selected, messId:selected.messId };
+    updateStoredAccount(nextProfile, user);
+    window.location.replace("../../dashboard.html");
+    return;
+  }
+  const selectedProfile = {
+    ...profile,
+    ...selected,
+    messId:selected.messId,
+    memberId:selectedMemberId,
+    invitationId:selected.invitationId,
+    role:"viewer",
+    accountType:"mess_member"
+  };
+  const profileAccess = resolveMemberDashboardAccess(user, selectedProfile, null);
   if(profileAccess === "other-account"){
-    updateStoredAccount(profile, user);
+    updateStoredAccount(selectedProfile, user);
     window.location.replace("../../dashboard.html");
     return;
   }
@@ -229,21 +288,17 @@ async function loadMemberDashboard(user, generation){
 
   const membershipSnapshot = await getDoc(tenantDoc(
     db,
-    profile.messId,
+    selected.messId,
     "members",
-    profile.memberId
+    selectedMemberId
   ));
-  if(!isCurrentRequest(generation, user.uid)){
-    return;
-  }
+  if(!isCurrentRequest(generation, user.uid)) return;
   if(!membershipSnapshot.exists()){
     showAccessState("membership-unavailable", user);
     return;
   }
-
   const membership = membershipSnapshot.data();
-  const membershipAccess =
-    resolveMemberDashboardAccess(user, profile, membership);
+  const membershipAccess = resolveMemberDashboardAccess(user, selectedProfile, membership);
   if(membershipAccess !== "active"){
     showAccessState(membershipAccess, user);
     return;
@@ -251,24 +306,17 @@ async function loadMemberDashboard(user, generation){
 
   let messName = "";
   try{
-    const messSnapshot = await getDoc(doc(db, "messes", profile.messId));
-    if(!isCurrentRequest(generation, user.uid)){
-      return;
-    }
+    const messSnapshot = await getDoc(doc(db, "messes", selected.messId));
+    if(!isCurrentRequest(generation, user.uid)) return;
     if(messSnapshot.exists() && typeof messSnapshot.data().name === "string"){
       messName = messSnapshot.data().name;
     }
   }catch(error){
     console.warn("Member dashboard could not load the mess name:", error);
   }
-  if(!isCurrentRequest(generation, user.uid)){
-    return;
-  }
-
-  updateStoredAccount(profile, user);
-  renderDashboard(
-    buildMemberDashboardModel(user, profile, membership, messName)
-  );
+  if(!isCurrentRequest(generation, user.uid)) return;
+  updateStoredAccount(selectedProfile, user);
+  renderDashboard(buildMemberDashboardModel(user, selectedProfile, membership, messName));
 }
 
 function attachAuthListener(){
@@ -280,7 +328,12 @@ unsubscribeAuth = onAuthStateChanged(auth, async(user)=>{
     return;
   }
 
+  const preferredMessId = sessionStorage.getItem("messId") || localStorage.getItem("messId");
   clearStoredAccount();
+  if(preferredMessId){
+    sessionStorage.setItem("messId", preferredMessId);
+    localStorage.setItem("messId", preferredMessId);
+  }
   try{
     await loadMemberDashboard(user, generation);
   }catch(error){

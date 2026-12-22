@@ -43,18 +43,40 @@ function settingsData() {
     fundLowAlertEnabled: true, fundLowBalanceLimit: 1000,
     notifyBazarDuty: true, notifyBazarExpense: true, notifyFundAlerts: true,
     notifyMealReminder: true, notifyMonthlyClose: true, notifySystem: true,
-    updatedBy: "manager", updatedAt: serverTimestamp()
+    updatedBy: "admin", updatedAt: serverTimestamp()
   };
 }
 
-test("Mess settings are tenant-readable and active-manager writable with a strict schema", async () => {
+test("Mess settings restrict identity, currency and financial configuration to Admin", async () => {
   const s = await setup();
   const path = `messes/${s.messId}/settings/mess_settings`;
   const managerRef = doc(s.manager, path);
-  await assertSucceeds(setDoc(managerRef, settingsData()));
+  const adminRef = doc(s.admin, path);
+  await assertSucceeds(setDoc(adminRef, settingsData()));
   await assertSucceeds(getDoc(doc(s.viewer, path)));
   await assertSucceeds(updateDoc(managerRef, {
+    notifySystem: false, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(managerRef, {
     bazaarMonthlyLimit: 25000, updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(managerRef, {
+    countryCode: "AE", currencyCode: "AED", currency: "د.إ",
+    currencyName: "UAE Dirham", language: "bn", currencyVersion: 2,
+    currencyEffectiveAt: serverTimestamp(),
+    updatedBy: "manager", updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(adminRef, {
+    countryCode: "AE", currencyCode: "AED", currency: "د.إ",
+    currencyName: "UAE Dirham", language: "bn", currencyVersion: 2,
+    currencyEffectiveAt: serverTimestamp(),
+    updatedBy: "admin", updatedAt: serverTimestamp()
+  }));
+  await assertFails(updateDoc(adminRef, {
+    countryCode: "AE", currencyCode: "XYZ", currency: "$",
+    currencyName: "US Dollar", language: "en", currencyVersion: 3,
+    currencyEffectiveAt: serverTimestamp(),
+    updatedBy: "manager", updatedAt: serverTimestamp()
   }));
   await assertFails(getDoc(doc(s.outsider, path)));
   await assertFails(updateDoc(doc(s.viewer, path), {

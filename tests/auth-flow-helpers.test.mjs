@@ -92,7 +92,8 @@ test("registration retains Auth account after profile setup failure and resumes 
       signInExisting:async()=>({user}),
       refreshUser:async()=>{},
       sendVerification:async()=>{},
-      ensureRecords
+      ensureRecords,
+      deferProvisioningUntilVerified:false
     }),
     (error)=>{
       assert.equal(error.stage, "Registration profile and tenant setup");
@@ -115,7 +116,8 @@ test("registration retains Auth account after profile setup failure and resumes 
     },
     refreshUser:async()=>{},
     sendVerification:async()=>{},
-    ensureRecords
+    ensureRecords,
+    deferProvisioningUntilVerified:false
   });
 
   assert.equal(result.resumedExistingAccount, true);
@@ -124,6 +126,21 @@ test("registration retains Auth account after profile setup failure and resumes 
   assert.equal(setupAttempts, 2);
   assert.equal(recordsCreated, true);
 });
+
+test("unverified registration sends verification and defers Mess creation", async()=>{
+  const calls = [];
+  const user = { uid:"pending-manager", email:"pending@example.com", emailVerified:false };
+  const result = await runManagerRegistrationFlow({
+    createAccount:async()=>({user}),
+    signInExisting:async()=>({user}),
+    refreshUser:async()=>calls.push("refresh"),
+    sendVerification:async()=>calls.push("verification"),
+    ensureRecords:async()=>calls.push("provision")
+  });
+  assert.equal(result.recordPlan.pendingVerification, true);
+  assert.deepEqual(calls, ["refresh", "verification"]);
+});
+
 
 test("registration plans create only missing UID-owned records", ()=>{
   const user = {
@@ -163,7 +180,7 @@ test("registration plans create only missing UID-owned records", ()=>{
   );
   assert.deepEqual(missingSettings, [{
     kind:"settings",
-    data:{messName:"Existing mess", adminName:"Manager"}
+    data:{messName:"Existing mess", adminName:"Manager", countryCode:"BD", currencyCode:"BDT", currency:"৳", currencyName:"Bangladeshi Taka", language:"en", currencyVersion:1}
   }]);
 });
 
@@ -190,4 +207,17 @@ test("registration refuses legacy profiles and conflicting tenant ownership", ()
     ),
     /belongs to a different account/
   );
+});
+
+test("new mess provisioning persists the selected country currency and language", ()=>{
+  const records = planManagerRegistrationRecords(
+    {uid:"new-manager",email:"new@example.com",emailVerified:true},
+    {managerName:"New Manager",messName:"New Mess",countryCode:"AE",currencyCode:"AED",language:"bn"}
+  );
+  const settings = records.find((record)=>record.kind === "settings").data;
+  assert.equal(settings.countryCode,"AE");
+  assert.equal(settings.currencyCode,"AED");
+  assert.equal(settings.currency,"د.إ");
+  assert.equal(settings.language,"bn");
+  assert.equal(settings.currencyVersion,1);
 });

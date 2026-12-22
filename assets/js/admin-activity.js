@@ -1,6 +1,7 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { doc, getDoc, getDocs, limit, orderBy, query, tenantCollection } from "../../firebase/tenant-data.js";
+import { collection as rootCollection } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const state = document.getElementById("activityState");
 const content = document.getElementById("activityContent");
@@ -85,18 +86,43 @@ onAuthStateChanged(auth, async(user)=>{
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
     if(!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
     const profile = profileSnapshot.data();
-    if(profile.role !== "admin" || !["active","Active",undefined].includes(profile.status) || !profile.messId){
+    const tokenResult = await user.getIdTokenResult(true);
+    const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if(globalAdmin){
+      document.querySelectorAll('[id="adminDashboardMenu"]').forEach((item)=>item.classList.remove("d-none"));
+      sessionStorage.setItem("userRole","admin");
+    }
+    if(!globalAdmin && (profile.role !== "admin" || !["active","Active",undefined].includes(profile.status) || !profile.messId)){
       throw new Error("This page is restricted to an active Mess Admin.");
     }
+    const activeMessId = globalAdmin ? (sessionStorage.getItem("globalAdminMessId") || profile.messId) : profile.messId;
+    if(globalAdmin){ sessionStorage.setItem("messId", activeMessId); sessionStorage.setItem("userRole", "admin"); }
 
     const activityQuery = query(
-      tenantCollection(db, profile.messId, "membershipAudit"),
+      tenantCollection(db, activeMessId, "membershipAudit"),
       orderBy("createdAt", "desc"),
       limit(100)
     );
-    const snapshot = await getDocs(activityQuery);
+    const permissionAuditQuery = query(
+      tenantCollection(db, activeMessId, "userPermissionAudit"),
+      orderBy("createdAt", "desc"),
+      limit(100)
+    );
+    const globalAuditPromise = globalAdmin
+      ? getDocs(query(rootCollection(db, "globalAdminAudit"), orderBy("createdAt", "desc"), limit(100)))
+      : Promise.resolve({ docs: [] });
+    const [snapshot, permissionSnapshot, globalAuditSnapshot] = await Promise.all([
+      getDocs(activityQuery), getDocs(permissionAuditQuery), globalAuditPromise
+    ]);
     if(auth.currentUser?.uid !== user.uid) return;
-    events = snapshot.docs.map((item)=>({ id:item.id, ...item.data() }));
+    events = [
+      ...snapshot.docs.map((item)=>({ id:item.id, ...item.data() })),
+      ...permissionSnapshot.docs.map((item)=>({ id:item.id, recordType:"permission", ...item.data() })),
+      ...globalAuditSnapshot.docs.map((item)=>({ id:item.id, recordType:"global_admin", ...item.data() }))
+    ].sort((a,b)=>{
+      const time = value => value?.toMillis ? value.toMillis() : value instanceof Date ? value.getTime() : 0;
+      return time(b.createdAt) - time(a.createdAt);
+    }).slice(0,100);
     render();
     state.hidden = true;
     content.hidden = false;

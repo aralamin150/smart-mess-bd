@@ -1,4 +1,4 @@
-const CACHE_NAME = "smart-mess-shell-v2";
+const CACHE_NAME = "smart-mess-shell-v7";
 const FIREBASE_CDN = "https://www.gstatic.com/firebasejs/10.12.2/";
 const EXTERNAL_RUNTIME_HOSTS = new Set([
   "www.gstatic.com",
@@ -27,6 +27,9 @@ const SHELL = [
   "/assets/js/meals.js",
   "/assets/js/expenses.js",
   "/assets/js/expense-helpers.mjs",
+  "/assets/js/expense-category-helpers.mjs",
+  "/assets/js/mess-config-helpers.mjs",
+  "/assets/js/currency-display.js",
   "/assets/js/meal-helpers.mjs",
   "/assets/js/offline-queue.js",
   "/assets/js/bazar-duty.js",

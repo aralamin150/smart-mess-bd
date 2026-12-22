@@ -136,8 +136,8 @@ service cloud.firestore {
     function canWriteMonthlyClose(messId, actor) {
       return actor is map
         && actor.messId == messId
-        && actor.get('status', 'active') in ['active', 'Active']
-        && actor.role in ['manager', 'admin'];
+        && actor.role in ['manager', 'admin']
+        && isActiveMessManager(actor, messId);
     }
 
     function validAccountingMonth(month) {
@@ -150,17 +150,47 @@ service cloud.firestore {
         && timestamp.date(int(month[0:4]), int(month[5:7]), int(date[8:10])).day() == int(date[8:10]);
     }
 
+    function currencyPeriodMatches(messId, data) {
+      let period = get(
+        /databases/$(database)/documents/messes/$(messId)/currencyPeriods/$(data.currencyPeriodId)
+      );
+      return period != null
+        && period.data.messId == messId
+        && period.data.status == 'open'
+        && data.currencyCode == period.data.currencyCode
+        && data.currencySymbol == period.data.currencySymbol
+        && data.currencyVersion == period.data.sequence;
+    }
+
+    function currencyPeriodIsOpen(messId, data) {
+      let settings = get(
+        /databases/$(database)/documents/messes/$(messId)/settings/mess_settings
+      );
+      let activePeriodId = settings == null
+        ? null
+        : settings.data.get('activeCurrencyPeriodId', null);
+      let hasClosedPeriod = settings != null
+        && (settings.data.get('lastClosedCurrencyPeriodId', null) is string
+          || settings.data.get('currencyVersion', 1) > 1);
+      return activePeriodId == null
+        ? !hasClosedPeriod && !data.keys().hasAny(['currencyPeriodId'])
+        : data.get('currencyPeriodId', null) == activePeriodId
+          && currencyPeriodMatches(messId, data);
+    }
+
     function accountingPeriodIsOpen(messId, data) {
       let month = data.get('month', data.get('billingMonth',
         data.get('date', '') is string && data.get('date', '').size() == 10
           ? data.date[0:7] : ''
       ));
       let close = monthlyClosePath(messId, month);
+      let before = get(close);
+      let after = getAfter(close);
       return validAccountingMonth(month)
         && data.get('billingMonth', month) == month
         && (!data.keys().hasAny(['date']) || dateMatchesAccountingMonth(data.date, month))
-        && (!exists(close) || get(close).data.status == 'reopened')
-        && (!existsAfter(close) || getAfter(close).data.status == 'reopened');
+        && (before == null || before.data.status == 'reopened' && isAdminOf(messId))
+        && (after == null || after.data.status == 'reopened' && isAdminOf(messId));
     }
 
     function monthId(year, month) {
@@ -319,6 +349,7 @@ service cloud.firestore {
         && (
           (
             resource.data.status == 'reopened'
+            && actor.role in ['manager', 'admin']
             && state.version == resource.data.version + 1
             && changed.hasOnly([
               'version', 'status', 'closedBy', 'closedByName', 'members',
@@ -330,6 +361,7 @@ service cloud.firestore {
           )
           || (
             resource.data.status == 'closed'
+            && actor.role == 'admin'
             && state.status == 'reopened'
             && state.version == resource.data.version
             && changed.hasOnly([
@@ -400,29 +432,75 @@ service cloud.firestore {
     }
 
     function activeProfile() {
-      return hasProfile()
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
+      return signedIn()
         && request.auth.token.email_verified == true
-        && (
-          !profile().keys().hasAny(['status'])
-          || profile().status in ['active', 'Active']
-        );
+        && userProfile != null
+        && userProfile.get('status', 'active') in ['active', 'Active'];
+    }
+
+    function isGlobalAdmin() {
+      // Only the trusted activation callable can issue this signed custom claim.
+      // The callable enforces the immutable single-UID system/globalAdmin record.
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.keys().hasAny(['globalAdmin'])
+        && request.auth.token.globalAdmin == true;
+    }
+
+    function messMembershipPath(messId) {
+      return /databases/$(database)/documents/messes/$(messId)/memberships/$(request.auth.uid);
+    }
+
+    function messActor(messId) {
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
+      return membership != null ? membership.data : (signedIn() ? profile() : null);
+    }
+
+    function hasActiveMessMembership(messId) {
+      let membership = get(messMembershipPath(messId));
+      return signedIn()
+        && membership != null
+        && membership.data.messId == messId
+        && membership.data.get('status', 'active') in ['active', 'Active']
+        && membership.data.role in ['admin', 'manager', 'viewer'];
     }
 
     function belongsToMess(messId) {
-      return activeProfile() && profile().messId == messId;
+      let userProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
+      let membership = signedIn() ? get(messMembershipPath(messId)) : null;
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && userProfile != null
+        && userProfile.get('status', 'active') in ['active', 'Active']
+        && (isGlobalAdmin()
+          || (membership != null
+            ? membership.data.messId == messId
+              && membership.data.get('status', 'active') in ['active', 'Active']
+              && membership.data.role in ['admin', 'manager', 'viewer']
+            : userProfile.messId == messId));
     }
 
     function canManageMess(messId) {
-      return signedIn()
-        && request.auth.token.email_verified == true
-        && isActiveMessManager(profile(), messId);
+      return isGlobalAdmin()
+        || signedIn()
+          && request.auth.token.email_verified == true
+          && isActiveMessManager(messActor(messId), messId);
     }
 
     function isActiveMessManager(actor, messId) {
+      let accountProfile = signedIn() ? get(profilePath(request.auth.uid)).data : null;
       return actor is map
+        && accountProfile is map
         && actor.get('status', 'active') in ['active', 'Active']
         && actor.messId == messId
         && actor.role in ['admin', 'manager']
+        && accountProfile.get('status', 'active') in ['active', 'Active']
+        && (!accountProfile.keys().hasAny(['subscriptionStatus'])
+          || accountProfile.subscriptionStatus in ['active', 'trial', 'paid'])
+        && (!accountProfile.keys().hasAny(['subscriptionExpiresAt'])
+          || accountProfile.subscriptionExpiresAt is timestamp
+            && accountProfile.subscriptionExpiresAt >= request.time)
         && (!actor.keys().hasAny(['subscriptionStatus'])
           || actor.subscriptionStatus in ['active', 'trial', 'paid'])
         && (!actor.keys().hasAny(['subscriptionExpiresAt'])
@@ -448,13 +526,17 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return activeProfile() && profile().role == 'admin';
+      return isGlobalAdmin() || activeProfile() && profile().role == 'admin';
     }
 
     function isAdminOf(messId) {
-      return isAdmin()
-        && belongsToMess(messId)
-        && isActiveMessManager(profile(), messId);
+      let actor = messActor(messId);
+      return isGlobalAdmin()
+        || signedIn()
+          && request.auth.token.email_verified == true
+          && actor is map
+          && actor.role == 'admin'
+          && isActiveMessManager(actor, messId);
     }
 
     function invitationPath(messId, email) {
@@ -522,11 +604,24 @@ service cloud.firestore {
         );
     }
 
-    function canWriteOrdinaryCollection(messId, collectionName) {
+    function managerHasActionPermission(messId, permission) {
+      let actor = messActor(messId);
+      let activeManager = isActiveMessManager(actor, messId);
+      let actionPermissions = actor.get('actionPermissions', null);
+      return isGlobalAdmin()
+        || (activeManager && (
+          actor.role == 'admin'
+          || (actor.role == 'manager'
+            && ((!actor.keys().hasAny(['actionPermissions']) && permission != 'meals.delete')
+              || (actionPermissions is list && actionPermissions.hasAny([permission]))))
+        ));
+    }
+
+    function canWriteOrdinaryCollection(messId, collectionName, action) {
       return collectionName in [
         'meals', 'menus', 'activities', 'settings', 'bills', 'invoices',
         'payments', 'rooms', 'notices', 'reports'
-      ] && canManageMess(messId);
+      ] && managerHasActionPermission(messId, collectionName + '.' + action);
     }
 
     function canReadOwnMembership(messId, memberId) {
@@ -619,6 +714,7 @@ service cloud.firestore {
     }
 
     function isManagerMembershipAudit(messId) {
+      let actor = messActor(messId);
       return canManageMess(messId)
         && request.resource.data.keys().hasOnly([
           'messId', 'actorUid', 'actorRole', 'targetMemberId', 'targetUid',
@@ -627,7 +723,7 @@ service cloud.firestore {
         ])
         && request.resource.data.messId == messId
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.actorRole == profile().role
+        && request.resource.data.actorRole == actor.role
         && request.resource.data.action in [
           'invitation_created',
           'invitation_revoked',
@@ -643,7 +739,10 @@ service cloud.firestore {
     }
 
     function isManagerExpenseAudit(messId, auditId) {
-      return canManageMess(messId)
+      let actor = messActor(messId);
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && isActiveMessManager(actor, messId)
         && request.resource.data.keys().hasOnly([
           'recordType', 'messId', 'actorUid', 'actorRole', 'recordId',
           'action', 'before', 'after', 'reason', 'createdAt'
@@ -651,7 +750,7 @@ service cloud.firestore {
         && request.resource.data.recordType == 'expense'
         && request.resource.data.messId == messId
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.actorRole == profile().role
+        && request.resource.data.actorRole == actor.role
         && request.resource.data.recordId is string
         && request.resource.data.action in [
           'fixed_created', 'fixed_updated', 'fixed_voided',
@@ -661,7 +760,8 @@ service cloud.firestore {
           'fixed_paid_from_fund', 'personal_reimbursement_pending',
           'personal_reimbursed', 'legacy_expense_fund_paid',
           'personal_expense_enabled', 'personal_expense_disabled',
-          'legacy_expense_voided'
+          'legacy_expense_voided', 'expense_category_created',
+          'expense_category_renamed', 'expense_category_archived'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
@@ -671,7 +771,10 @@ service cloud.firestore {
     }
 
     function isManagerFundAudit(messId) {
-      return canManageMess(messId)
+      let actor = messActor(messId);
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && isActiveMessManager(actor, messId)
         && request.resource.data.keys().hasOnly([
           'recordType', 'messId', 'actorUid', 'actorRole', 'recordId',
           'action', 'before', 'after', 'reason', 'createdAt'
@@ -679,13 +782,13 @@ service cloud.firestore {
         && request.resource.data.recordType == 'fund'
         && request.resource.data.messId == messId
         && request.resource.data.actorUid == request.auth.uid
-        && request.resource.data.actorRole == profile().role
+        && request.resource.data.actorRole == actor.role
         && request.resource.data.recordId is string
         && request.resource.data.action in [
           'fund_opening_balance', 'fund_member_deposit', 'fund_other_income',
           'fund_adjustment', 'fund_reconciliation_created',
           'fund_restore_transaction', 'fund_restore_reconciliation',
-          'fund_restore_deposit', 'legacy_deposit_edited', 'legacy_deposit_deleted'
+          'fund_restore_deposit', 'legacy_deposit_edited'
         ]
         && (request.resource.data.before == null || request.resource.data.before is map)
         && (request.resource.data.after == null || request.resource.data.after is map)
@@ -846,15 +949,17 @@ service cloud.firestore {
           'opening_balance', 'member_deposit', 'other_income', 'adjustment_in'
         ] ? 'inflow' : 'outflow';
       let expectedId = transactionData.type == 'opening_balance'
-        ? 'opening_balance'
+        ? (transactionData.currencyPeriodId is string
+          ? 'opening_balance__' + transactionData.currencyPeriodId : 'opening_balance')
         : transactionData.type in ['member_deposit', 'other_income']
           ? transactionData.type + '__' + transactionData.referenceKey
           : transactionData.type + '__' + transactionData.relatedRecordId;
-      return canManageMess(messId)
+      return managerHasActionPermission(messId, 'fundTransactions.create')
         && accountingPeriodIsOpen(messId, transactionData)
         && transactionData.keys().hasOnly([
           'transactionId', 'messId', 'type', 'direction', 'amountCents',
-          'currency', 'date', 'description', 'reference', 'referenceKey',
+          'currency', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId',
+           'date', 'description', 'reference', 'referenceKey',
           'idempotencyKey', 'createdAt', 'createdBy', 'createdByName',
           'auditId', 'status',
           'confirmedActual', 'relatedType', 'relatedRecordId', 'memberId',
@@ -878,7 +983,13 @@ service cloud.firestore {
           || transactionData.type != 'opening_balance'
           && transactionData.amountCents > 0
         )
-        && transactionData.currency == 'BDT'
+        && transactionData.currency is string
+        && transactionData.currency.matches('^[A-Z]{3}$')
+        && (!transactionData.keys().hasAny(['currencyCode']) || transactionData.currencyCode == transactionData.currency)
+        && (!transactionData.keys().hasAny(['currencySymbol']) || transactionData.currencySymbol is string && transactionData.currencySymbol.size() > 0 && transactionData.currencySymbol.size() <= 12)
+        && (!transactionData.keys().hasAny(['currencyVersion']) || transactionData.currencyVersion is int && transactionData.currencyVersion >= 1)
+        && (!transactionData.keys().hasAny(['currencyPeriodId']) || transactionData.currencyPeriodId is string)
+        && (transactionData.currency == 'BDT' || transactionData.currencyPeriodId is string)
         && transactionData.date is string
         && transactionData.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && transactionData.description is string
@@ -944,14 +1055,14 @@ service cloud.firestore {
         : data.differenceCents > 0
           ? 'adjustment_in__' + reconciliationId
           : 'adjustment_out__' + reconciliationId;
-      return canManageMess(messId)
+      return managerHasActionPermission(messId, 'fundReconciliations.create')
         && accountingPeriodIsOpen(messId, data)
         && data.keys().hasOnly([
           'reconciliationId', 'messId', 'reference', 'date',
           'ledgerBalanceCents', 'physicalBalanceCents', 'differenceCents',
           'note', 'createdBy', 'createdByName', 'createdAt', 'auditId',
-          'adjustmentTransactionId'
-        ])
+          'adjustmentTransactionId', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && data.reconciliationId == reconciliationId
         && data.messId == messId
         && reconciliationId.matches('^[0-9]{8}_[A-Za-z0-9_-]{3,80}$')
@@ -993,12 +1104,12 @@ service cloud.firestore {
 
     function createFundDepositIsAudited(messId, depositId, data) {
       let fundPath = fundTransactionPath(messId, depositId);
-      return canManageMess(messId)
+      return managerHasActionPermission(messId, 'deposits.create')
         && data.keys().hasOnly([
           'messId', 'member', 'memberId', 'amount', 'amountCents', 'method',
           'trxId', 'receiptNo', 'note', 'status', 'date', 'fundTransactionId',
-          'month', 'createdBy', 'createdAt'
-        ])
+          'month', 'createdBy', 'createdAt', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && data.messId == messId
         && data.memberId is string
         && exists(memberPath(messId, data.memberId))
@@ -1064,6 +1175,29 @@ service cloud.firestore {
         && allocationTotal(allocations) == expense.amountCents;
     }
 
+    function validExpenseCategory(messId, categoryType, categoryName) {
+      let registryPath = /databases/$(database)/documents/messes/$(messId)/settings/expense_categories;
+      return categoryType == 'fixed'
+        ? categoryName in [
+            'Food Expense', 'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
+            'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies', 'Other Fixed Expense'
+          ] || (
+            exists(registryPath)
+            && get(registryPath).data.keys().hasAny(['fixedCategoryNames'])
+            && categoryName in get(registryPath).data.fixedCategoryNames
+          )
+        : categoryType == 'personal'
+          ? categoryName in [
+              'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
+              'Personal Transport', 'Other Personal Expense'
+            ] || (
+              exists(registryPath)
+              && get(registryPath).data.keys().hasAny(['personalCategoryNames'])
+              && categoryName in get(registryPath).data.personalCategoryNames
+            )
+          : false;
+    }
+
     function fixedExpenseBaseValid(messId, expense, verifyCurrentName) {
       return expense.keys().hasOnly([
           'expenseType', 'title', 'category', 'amount', 'amountCents', 'date',
@@ -1074,18 +1208,14 @@ service cloud.firestore {
           'createdBy', 'createdAt', 'updatedAt', 'status', 'voidReason',
           'lastAuditId', 'messId', 'fundPaymentStatus',
           'fundTransactionId', 'fundPaidAt', 'fundPaidBy',
-          'fundPaidAmountCents'
-        ])
+          'fundPaidAmountCents', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && expense.expenseType == 'fixed'
         && expense.messId == messId
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'House Rent', 'Electricity', 'Gas', 'Water', 'Internet',
-          'Cleaning', 'Maintenance', 'Caretaker', 'Common Supplies',
-          'Other Fixed Expense'
-        ]
+        && validExpenseCategory(messId, 'fixed', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
@@ -1142,8 +1272,7 @@ service cloud.firestore {
       let auditPath =
         /databases/$(database)/documents/messes/$(messId)/membershipAudit/$(expense.lastAuditId);
       let audit = getAfter(auditPath).data;
-      return canManageMess(messId)
-        && audit is map
+      return audit is map
         && fixedExpenseBaseValid(messId, expense, audit.action == 'fixed_created')
         && fixedAllocationAmountsValid(expense)
         && audit.after.amountCents == expense.amountCents
@@ -1171,10 +1300,14 @@ service cloud.firestore {
     }
 
     function updateFixedExpenseIsAudited(messId, expenseId) {
+      let actor = messActor(messId);
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let isVoid = request.resource.data.status == 'void';
       let action = isVoid ? 'fixed_voided' : 'fixed_updated';
-      return canManageMess(messId)
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && isActiveMessManager(actor, messId)
+        && (actor.role == 'admin' || resource.data.createdBy == request.auth.uid)
         && resource.data.expenseType == 'fixed'
         && request.resource.data.expenseType == 'fixed'
         && request.resource.data.messId == resource.data.messId
@@ -1332,17 +1465,14 @@ service cloud.firestore {
           'reimbursementPayableCents', 'reimbursementApprovedBy',
           'reimbursementApprovedAt', 'reimbursementTransactionId',
           'reimbursementSettledAt', 'reimbursementSettledBy',
-          'reimbursementSettledCents'
-        ])
+          'reimbursementSettledCents', 'currencyCode', 'currencySymbol', 'currencyVersion', 'currencyPeriodId'
+         ])
         && expense.expenseType == 'personal'
         && expense.messId == messId
         && expense.title is string
         && expense.title.size() > 0
         && expense.title.size() <= 120
-        && expense.category in [
-          'Personal Food', 'Medicine', 'Personal Shopping', 'Personal Items',
-          'Personal Transport', 'Other Personal Expense'
-        ]
+        && validExpenseCategory(messId, 'personal', expense.category)
         && expense.amountCents is int
         && expense.amountCents > 0
         && expense.amount is number
@@ -1715,6 +1845,7 @@ service cloud.firestore {
     function isManagerMemberCreate(messId, memberId) {
       let member = request.resource.data;
       return canManageMess(messId)
+        && memberId.matches("^" + messId + "-U[0-9]{3,}$")
         && member.keys().hasOnly([
           'name', 'mobile', 'room', 'rent', 'advance', 'joiningDate',
           'cookBill', 'due', 'status', 'accessStatus', 'invitationEmail',
@@ -1919,9 +2050,57 @@ service cloud.firestore {
         && mess.ownerUid == uid
         && mess.name is string
         && mess.name.size() > 0
-        && settings.keys().hasOnly(['messName', 'adminName'])
+        && settings.keys().hasOnly([
+          'messName', 'adminName', 'countryCode', 'currencyCode',
+          'currency', 'currencyName', 'language', 'currencyVersion'
+        ])
         && settings.messName == mess.name
-        && settings.adminName == user.username;
+        && settings.adminName == user.username
+        && settings.countryCode in ['BD', 'IN', 'US', 'GB', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'MY', 'SG', 'CA', 'AU', 'EU', 'JP', 'KR', 'TR', 'PK', 'NP', 'LK', 'ZA']
+        && settings.currencyCode in ['BDT', 'INR', 'USD', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'MYR', 'SGD', 'CAD', 'AUD', 'EUR', 'JPY', 'KRW', 'TRY', 'PKR', 'NPR', 'LKR', 'ZAR']
+        && settings.currency in ['৳', '₹', '$', '£', 'د.إ', '﷼', 'ر.ق', 'د.ك', 'ر.ع.', 'د.ب', 'RM', 'S$', 'C$', 'A$', '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
+        && (
+          (settings.countryCode == 'BD' && settings.currencyCode == 'BDT' && settings.currency == '৳')
+          || (settings.countryCode == 'IN' && settings.currencyCode == 'INR' && settings.currency == '₹')
+          || (settings.countryCode == 'US' && settings.currencyCode == 'USD' && settings.currency == '$')
+          || (settings.countryCode == 'GB' && settings.currencyCode == 'GBP' && settings.currency == '£')
+          || (settings.countryCode == 'AE' && settings.currencyCode == 'AED' && settings.currency == 'د.إ')
+          || (settings.countryCode == 'SA' && settings.currencyCode == 'SAR' && settings.currency == '﷼')
+          || (settings.countryCode == 'QA' && settings.currencyCode == 'QAR' && settings.currency == 'ر.ق')
+          || (settings.countryCode == 'KW' && settings.currencyCode == 'KWD' && settings.currency == 'د.ك')
+          || (settings.countryCode == 'OM' && settings.currencyCode == 'OMR' && settings.currency == 'ر.ع.')
+          || (settings.countryCode == 'BH' && settings.currencyCode == 'BHD' && settings.currency == 'د.ب')
+          || (settings.countryCode == 'MY' && settings.currencyCode == 'MYR' && settings.currency == 'RM')
+          || (settings.countryCode == 'SG' && settings.currencyCode == 'SGD' && settings.currency == 'S$')
+          || (settings.countryCode == 'CA' && settings.currencyCode == 'CAD' && settings.currency == 'C$')
+          || (settings.countryCode == 'AU' && settings.currencyCode == 'AUD' && settings.currency == 'A$')
+          || (settings.countryCode == 'EU' && settings.currencyCode == 'EUR' && settings.currency == '€')
+          || (settings.countryCode == 'JP' && settings.currencyCode == 'JPY' && settings.currency == '¥')
+          || (settings.countryCode == 'KR' && settings.currencyCode == 'KRW' && settings.currency == '₩')
+          || (settings.countryCode == 'TR' && settings.currencyCode == 'TRY' && settings.currency == '₺')
+          || (settings.countryCode == 'PK' && settings.currencyCode == 'PKR' && settings.currency == '₨')
+          || (settings.countryCode == 'NP' && settings.currencyCode == 'NPR' && settings.currency == 'रू')
+          || (settings.countryCode == 'LK' && settings.currencyCode == 'LKR' && settings.currency == 'Rs')
+          || (settings.countryCode == 'ZA' && settings.currencyCode == 'ZAR' && settings.currency == 'R')
+        )
+        && settings.currencyName is string
+        && settings.currencyName.size() > 0
+        && settings.currencyName.size() <= 80
+        && settings.language in ['bn', 'en']
+        && settings.currencyVersion == 1;
+    }
+
+    // The singleton Global Admin identity is server-only. The menu registry
+    // is readable by verified app users and writable only through its callable.
+    match /system/{document} {
+      allow get: if document == 'uiRegistry'
+        && signedIn() && request.auth.token.email_verified == true;
+      allow list, create, update, delete: if false;
+    }
+
+    match /globalAdminAudit/{eventId} {
+      allow read: if isGlobalAdmin();
+      allow create, update, delete: if false;
     }
 
     match /legacyAccountLinks/{email} {
@@ -1942,7 +2121,7 @@ service cloud.firestore {
           )
         );
 
-      allow list: if isAdmin() && resource.data.messId == profile().messId;
+      allow list: if isGlobalAdmin() || isAdmin() && resource.data.messId == profile().messId;
 
       allow create: if isNewManagerSignup(uid)
         || (request.resource.data.get('accountType', '') == 'mess_member' && isInvitedMemberProfileCreate(uid))
@@ -1973,36 +2152,35 @@ service cloud.firestore {
       function validMessSettings(data) {
         return data.keys().hasOnly([
             'messName', 'adminName', 'contactNumber', 'email', 'address', 'logo',
-            'currency', 'buaSalary', 'bazaarAlertEnabled', 'bazaarMonthlyLimit',
-            'fundLowAlertEnabled', 'fundLowBalanceLimit', 'notifyBazarDuty', 'notifyBazarExpense',
-            'notifyFundAlerts', 'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+            'currency', 'currencyCode', 'currencyName', 'countryCode', 'language',
+            'currencyVersion', 'currencyEffectiveAt', 'buaSalary', 'bazaarAlertEnabled',
+            'bazaarMonthlyLimit', 'fundLowAlertEnabled', 'fundLowBalanceLimit',
+            'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+            'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
             'updatedBy', 'updatedAt'
           ])
-          && data.messName is string
-          && data.messName.size() >= 2
-          && data.messName.size() <= 120
-          && data.adminName is string
-          && data.adminName.size() <= 120
-          && data.contactNumber is string
-          && data.contactNumber.size() <= 30
-          && data.email is string
-          && data.email.size() <= 254
-          && data.address is string
-          && data.address.size() <= 300
-          && data.logo is string
-          && data.logo.size() <= 1000
-          && data.currency == '৳'
-          && data.buaSalary is number
-          && data.buaSalary >= 0
-          && data.buaSalary <= 100000000
+          && data.messName is string && data.messName.size() >= 2 && data.messName.size() <= 120
+          && data.adminName is string && data.adminName.size() <= 120
+          && data.contactNumber is string && data.contactNumber.size() <= 30
+          && data.email is string && data.email.size() <= 254
+          && data.address is string && data.address.size() <= 300
+          && data.logo is string && data.logo.size() <= 1000
+          && data.currency in ['৳', '₹', '$', '£', 'د.إ', '﷼', 'ر.ق', 'د.ك', 'ر.ع.', 'د.ب', 'RM', 'S$', 'C$', 'A$', '€', '¥', '₩', '₺', '₨', 'रू', 'Rs', 'R']
+          && (!data.keys().hasAny(['currencyCode']) || (
+            data.keys().hasAll(['countryCode', 'currencyName', 'language', 'currencyVersion'])
+            && data.currencyCode in ['BDT', 'INR', 'USD', 'GBP', 'AED', 'SAR', 'QAR', 'KWD', 'OMR', 'BHD', 'MYR', 'SGD', 'CAD', 'AUD', 'EUR', 'JPY', 'KRW', 'TRY', 'PKR', 'NPR', 'LKR', 'ZAR']
+            && data.countryCode in ['BD', 'IN', 'US', 'GB', 'AE', 'SA', 'QA', 'KW', 'OM', 'BH', 'MY', 'SG', 'CA', 'AU', 'EU', 'JP', 'KR', 'TR', 'PK', 'NP', 'LK', 'ZA']
+            && data.language in ['bn', 'en']
+            && data.currencyName is string && data.currencyName.size() > 0 && data.currencyName.size() <= 80
+            && data.currencyVersion is int && data.currencyVersion >= 1 && data.currencyVersion <= 10000
+
+          ))
+          && (!data.keys().hasAny(['currencyEffectiveAt']) || data.currencyEffectiveAt is timestamp)
+          && data.buaSalary is number && data.buaSalary >= 0 && data.buaSalary <= 100000000
           && data.bazaarAlertEnabled is bool
-          && data.bazaarMonthlyLimit is number
-          && data.bazaarMonthlyLimit > 0
-          && data.bazaarMonthlyLimit <= 100000000
+          && data.bazaarMonthlyLimit is number && data.bazaarMonthlyLimit > 0 && data.bazaarMonthlyLimit <= 100000000
           && data.fundLowAlertEnabled is bool
-          && data.fundLowBalanceLimit is number
-          && data.fundLowBalanceLimit >= 0
-          && data.fundLowBalanceLimit <= 100000000
+          && data.fundLowBalanceLimit is number && data.fundLowBalanceLimit >= 0 && data.fundLowBalanceLimit <= 100000000
           && data.notifyBazarDuty is bool
           && data.notifyBazarExpense is bool
           && data.notifyFundAlerts is bool
@@ -2013,23 +2191,57 @@ service cloud.firestore {
           && data.updatedAt == request.time;
       }
 
-      match /settings/mess_settings {
-        // Initial signup uses a dedicated atomic provisioning flow. Later
-        // reads are tenant-scoped and edits are manager-validated.
-        allow read: if belongsToMess(messId);
-        allow create: if isNewManagerSignup(messId)
-          || (canManageMess(messId) && validMessSettings(request.resource.data));
-        allow update: if canManageMess(messId)
-          && validMessSettings(request.resource.data);
+      function managerSafeMessSettingsUpdate() {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'bazaarAlertEnabled', 'fundLowAlertEnabled',
+          'notifyBazarDuty', 'notifyBazarExpense', 'notifyFundAlerts',
+          'notifyMealReminder', 'notifyMonthlyClose', 'notifySystem',
+          'updatedBy', 'updatedAt'
+        ]);
       }
-      // Other settings documents retain the ordinary tenant policy; the
-      // canonical mess_settings document is governed only by its strict rule.
-      match /settings/{settingId} {
-        allow read: if settingId != 'mess_settings'
-          && belongsToMess(messId)
+
+      match /settings/mess_settings {
+        // Admin owns identity, currency, language and financial configuration.
+        // Managers may only adjust notification preferences.
+        allow read: if belongsToMess(messId);
+        allow create: if (isAdminOf(messId) && validMessSettings(request.resource.data))
+          || isNewManagerSignup(messId);
+        allow update: if isAdminOf(messId)
+          ? validMessSettings(request.resource.data)
+          : canManageMess(messId)
+            && managerSafeMessSettingsUpdate()
+            && request.resource.data.bazaarAlertEnabled is bool
+            && request.resource.data.fundLowAlertEnabled is bool
+            && request.resource.data.notifyBazarDuty is bool
+            && request.resource.data.notifyBazarExpense is bool
+            && request.resource.data.notifyFundAlerts is bool
+            && request.resource.data.notifyMealReminder is bool
+            && request.resource.data.notifyMonthlyClose is bool
+            && request.resource.data.notifySystem is bool
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time;
+      }
+      // Expense category registry is the only other document in settings.
+      // Keep it explicit so the canonical mess_settings rule is not evaluated
+      // alongside a broad settings wildcard on every configuration write.
+      match /settings/expense_categories {
+        allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'settings');
-        allow create, update, delete: if settingId != 'mess_settings'
-          && canWriteOrdinaryCollection(messId, 'settings');
+        allow create: if canWriteOrdinaryCollection(messId, 'settings', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'settings', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'settings', 'delete');
+      }
+
+      // Permission documents are written only by the audited callable.
+      match /userPermissions/{uid} {
+        allow get: if isAdminOf(messId) || (belongsToMess(messId) && uid == request.auth.uid);
+        allow list: if isAdminOf(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /userPermissionAudit/{eventId} {
+        allow read: if isAdminOf(messId);
+        allow create, update, delete: if false;
       }
 
       function validAssignedBazarMember(messId, memberId, memberName) {
@@ -2051,7 +2263,9 @@ service cloud.firestore {
 
       match /bazarDutySchedules/{scheduleId} {
         allow read: if belongsToMess(messId);
-        allow create, update: if canManageMess(messId)
+        allow create, update: if (resource == null
+            ? managerHasActionPermission(messId, 'bazarDutySchedules.create')
+            : managerHasActionPermission(messId, 'bazarDutySchedules.update'))
           && scheduleId == 'weekly'
           && request.resource.data.keys().hasOnly(['assignments', 'revision', 'updatedBy', 'updatedAt'])
           && request.resource.data.revision is int
@@ -2086,43 +2300,99 @@ service cloud.firestore {
       }
 
 
-      match /{collectionName}/{document=**} {
-        allow read: if collectionName != 'settings'
-          && collectionName in [
-            'meals', 'expenses', 'menus', 'activities', 'settings', 'bills',
-            'invoices', 'payments', 'rooms', 'notices', 'reports'
-          ]
-          && belongsToMess(messId)
-          && canReadMessCollection(messId, collectionName);
-        allow create: if collectionName != 'settings'
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow update: if collectionName != 'settings'
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data))
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, request.resource.data));
-        allow delete: if collectionName != 'settings'
-          && canWriteOrdinaryCollection(messId, collectionName)
-          && (collectionName != 'meals' || accountingPeriodIsOpen(messId, resource.data));
+      // Explicit collection matches avoid evaluating a broad wildcard rule
+      // alongside every dedicated financial/settings/month-close rule.
+      match /meals/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'meals');
+        allow create: if canWriteOrdinaryCollection(messId, 'meals', 'create')
+          && request.resource.data.get('createdBy', '') == request.auth.uid
+          && accountingPeriodIsOpen(messId, request.resource.data);
+        allow update: if canWriteOrdinaryCollection(messId, 'meals', 'update')
+          && (isAdminOf(messId)
+            || (resource.data.get('createdBy', '') == request.auth.uid
+              && request.resource.data.get('createdBy', '') == resource.data.get('createdBy', '')))
+          && accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data);
+        allow delete: if canWriteOrdinaryCollection(messId, 'meals', 'delete')
+          && accountingPeriodIsOpen(messId, resource.data);
       }
 
+      match /menus/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'menus');
+        allow create: if canWriteOrdinaryCollection(messId, 'menus', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'menus', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'menus', 'delete');
+      }
+
+      match /activities/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'activities');
+        allow create: if canWriteOrdinaryCollection(messId, 'activities', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'activities', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'activities', 'delete');
+      }
+
+      match /bills/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'bills');
+        allow create: if canWriteOrdinaryCollection(messId, 'bills', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'bills', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'bills', 'delete');
+      }
+
+      match /invoices/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'invoices');
+        allow create: if canWriteOrdinaryCollection(messId, 'invoices', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'invoices', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'invoices', 'delete');
+      }
+
+      match /payments/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'payments');
+        allow create: if canWriteOrdinaryCollection(messId, 'payments', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'payments', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'payments', 'delete');
+      }
+
+      match /rooms/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'rooms');
+        allow create: if canWriteOrdinaryCollection(messId, 'rooms', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'rooms', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'rooms', 'delete');
+      }
+
+      match /notices/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'notices');
+        allow create: if canWriteOrdinaryCollection(messId, 'notices', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'notices', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'notices', 'delete');
+      }
+
+      match /reports/{document=**} {
+        allow read: if belongsToMess(messId) && canReadMessCollection(messId, 'reports');
+        allow create: if canWriteOrdinaryCollection(messId, 'reports', 'create');
+        allow update: if canWriteOrdinaryCollection(messId, 'reports', 'update');
+        allow delete: if canWriteOrdinaryCollection(messId, 'reports', 'delete');
+      }
 
       match /expenses/{expenseId} {
         allow read: if belongsToMess(messId)
           && canReadMessCollection(messId, 'expenses');
-        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
-          && (isLegacyExpenseRecord(request.resource.data)
-            ? canManageMess(messId)
-            : request.resource.data.expenseType == 'fixed'
-              && createFixedExpenseIsAudited(messId, expenseId, request.resource.data));
-        allow update: if accountingPeriodIsOpen(messId, resource.data)
+        allow create: if managerHasActionPermission(messId, 'expenses.create')
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
+          && (isLegacyExpenseRecord(request.resource.data)
+            || (request.resource.data.expenseType == 'fixed'
+              && createFixedExpenseIsAudited(messId, expenseId, request.resource.data)));
+        allow update: if managerHasActionPermission(messId, 'expenses.update')
+          && accountingPeriodIsOpen(messId, resource.data)
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (request.resource.data.get('fundPaymentStatus', 'unpaid') == 'paid'
             ? (isLegacyExpenseRecord(resource.data)
               ? updateMarketExpenseFundPayment(messId, expenseId)
               : updateFixedExpenseFundPayment(messId, expenseId))
             : (isLegacyExpenseRecord(resource.data)
-              ? updateLegacyExpense(messId, expenseId)
+              ? (isAdminOf(messId) && updateLegacyExpense(messId, expenseId))
               : updateFixedExpenseIsAudited(messId, expenseId)));
         allow delete: if false;
       }
@@ -2156,11 +2426,16 @@ service cloud.firestore {
 
       match /personalExpenses/{expenseId} {
         allow read: if canManageMess(messId);
-        allow create: if accountingPeriodIsOpen(messId, request.resource.data)
+        allow create: if managerHasActionPermission(messId, 'personalExpenses.create')
+          && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (createPersonalExpenseIsAudited(messId, expenseId, request.resource.data)
             || restorePersonalExpenseIsAudited(messId, expenseId, request.resource.data));
-        allow update: if accountingPeriodIsOpen(messId, resource.data)
+        allow update: if managerHasActionPermission(messId, 'personalExpenses.update')
+          && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && (updatePersonalExpenseIsAudited(messId, expenseId)
             || updatePersonalExpenseForFund(messId, expenseId));
         allow delete: if false;
@@ -2170,6 +2445,7 @@ service cloud.firestore {
         allow read: if settingId == 'personalExpense'
           && canManageMess(messId);
         allow create, update: if settingId == 'personalExpense'
+          && managerHasActionPermission(messId, 'settings.update')
           && personalExpenseSettingIsAudited(messId);
         allow delete: if false;
       }
@@ -2224,6 +2500,14 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Per-Mess role and access state. Membership records are server-managed.
+      match /memberships/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid && belongsToMess(messId)
+          || canManageMess(messId);
+        allow list: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
       match /members/{memberId} {
         allow get: if canManageMess(messId)
           || canReadLegacyMemberList(messId)
@@ -2232,10 +2516,12 @@ service cloud.firestore {
         allow list: if canManageMess(messId)
           || canReadLegacyMemberList(messId)
           || memberHasPermission(messId, 'view_member_directory');
-        allow create: if isManagerMemberCreate(messId, memberId);
+        allow create: if managerHasActionPermission(messId, 'members.create')
+          && isManagerMemberCreate(messId, memberId);
         allow update: if isInvitedMemberAcceptance(messId, memberId)
-          || isManagerMemberBusinessUpdate(messId)
-          || isManagerMemberStateChange(messId, memberId);
+          || managerHasActionPermission(messId, 'members.update')
+            && (isManagerMemberBusinessUpdate(messId)
+              || isManagerMemberStateChange(messId, memberId));
         allow delete: if false;
       }
 
@@ -2248,9 +2534,11 @@ service cloud.firestore {
             && resource.data.status == 'pending'
           );
         allow list: if canManageMess(messId);
-        allow create: if isValidInvitationCreate(messId, email);
+        allow create: if managerHasActionPermission(messId, 'invitations.create')
+          && isValidInvitationCreate(messId, email);
         allow update: if isInvitationAcceptance(messId, email)
-          || isManagerInvitationStateChange(messId, email);
+          || managerHasActionPermission(messId, 'invitations.update')
+            && isManagerInvitationStateChange(messId, email);
         allow delete: if false;
       }
 
@@ -2287,7 +2575,7 @@ service cloud.firestore {
           messId,
           transactionId,
           request.resource.data
-        );
+        ) && currencyPeriodIsOpen(messId, request.resource.data);
         allow update, delete: if false;
       }
 
@@ -2297,7 +2585,7 @@ service cloud.firestore {
           messId,
           reconciliationId,
           request.resource.data
-        );
+        ) && currencyPeriodIsOpen(messId, request.resource.data);
         allow update, delete: if false;
       }
 
@@ -2308,10 +2596,14 @@ service cloud.firestore {
           messId,
           depositId,
           request.resource.data
-        ) && accountingPeriodIsOpen(messId, request.resource.data);
-        allow update: if canManageMess(messId)
+        ) && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data);
+        // Legacy deposit corrections are restricted to Admin; new deposits remain available to Managers.
+        allow update: if isAdminOf(messId)
           && accountingPeriodIsOpen(messId, resource.data)
           && accountingPeriodIsOpen(messId, request.resource.data)
+          && currencyPeriodIsOpen(messId, resource.data)
+          && currencyPeriodIsOpen(messId, request.resource.data)
           && !resource.data.keys().hasAny(['fundTransactionId'])
           && !request.resource.data.keys().hasAny(['fundTransactionId'])
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -2322,12 +2614,8 @@ service cloud.firestore {
           && fundAuditMatches(
             messId, request.resource.data.lastAuditId, depositId, 'legacy_deposit_edited'
           );
-        allow delete: if canManageMess(messId)
-          && accountingPeriodIsOpen(messId, resource.data)
-          && !resource.data.keys().hasAny(['fundTransactionId'])
-          && fundAuditMatches(
-            messId, 'legacy-deposit-delete-' + depositId, depositId, 'legacy_deposit_deleted'
-          );
+        // Financial history is append-only. Corrections must use an audited adjustment.
+        allow delete: if false;
       }
 
       match /subscriptionPlans/{planId} {
@@ -2383,6 +2671,18 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Currency period lifecycle is managed exclusively by trusted Cloud Functions.
+      // Browser clients may inspect history but cannot forge, reopen or rewrite periods.
+      match /currencyPeriods/{periodId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
+      match /currencyPeriodAudit/{eventId} {
+        allow read: if canManageMess(messId);
+        allow create, update, delete: if false;
+      }
+
       match /monthlyCloseControl/{controlId} {
         allow get: if controlId == 'sequence' && canManageMess(messId);
         allow list, create, update, delete: if false;
@@ -2391,9 +2691,9 @@ service cloud.firestore {
       match /monthlyCloses/{month} {
         allow read: if canManageMess(messId);
         allow create: if signedIn() && request.auth.token.email_verified == true
-          && validMonthlyCloseStateCreate(messId, month, profile());
+          && validMonthlyCloseStateCreate(messId, month, messActor(messId));
         allow update: if signedIn() && request.auth.token.email_verified == true
-          && validMonthlyCloseStateUpdate(messId, month, profile());
+          && validMonthlyCloseStateUpdate(messId, month, messActor(messId));
         allow delete: if false;
       }
 

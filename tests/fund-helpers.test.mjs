@@ -321,3 +321,28 @@ test("builds confirmed, tenant-scoped Fund transactions with explicit snapshots"
     confirmedActual:false
   }), /Confirm/);
 });
+
+
+test("keeps Fund opening balances isolated by currency period and rejects mixed ledgers",()=>{
+  const periodId = "cp_20261222_USD";
+  const usdOpening = buildFundTransaction({
+    messId:"mess-a",
+    type:"opening_balance",
+    amountCents:250000,
+    date:"2026-12-22",
+    createdBy:"manager-1",
+    description:"USD period opening",
+    auditId:"audit-usd-opening",
+    createdAt:"server-timestamp",
+    confirmedActual:true,
+    currencyCode:"USD",
+    currencySymbol:"$",
+    currencyVersion:2,
+    currencyPeriodId:periodId
+  });
+  assert.equal(usdOpening.transactionId, `opening_balance__${periodId}`);
+  assert.equal(usdOpening.currency, "USD");
+  assert.equal(summarizeFundLedger([usdOpening]).balanceCents, 250000);
+  assert.equal(summarizeFundLedger([opening(), usdOpening]).reason, "mixed_currency_period");
+  assert.equal(makeFundTransactionId("opening_balance", null, periodId), usdOpening.transactionId);
+});

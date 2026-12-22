@@ -1006,6 +1006,8 @@ function setLanguage(language){
   updateLanguageButton();
 }
 
+window.setAppLanguage = setLanguage;
+
 function addLanguageButton(){
   languageButton = document.createElement("button");
   languageButton.id = "languageToggleButton";

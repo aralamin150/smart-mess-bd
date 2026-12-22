@@ -48,6 +48,28 @@ export function currentMessId(){
   return messId;
 }
 
+export async function getCurrentMessActor(db, uid){
+  if(typeof uid !== "string" || !uid.trim()) return null;
+  const messId = currentMessId();
+  const [profileSnapshot, membershipSnapshot] = await Promise.all([
+    getDoc(firestoreDoc(db, "users", uid)),
+    getDoc(firestoreDoc(db, "messes", messId, "memberships", uid))
+  ]);
+  if(!profileSnapshot.exists()) return null;
+  const profile = profileSnapshot.data();
+  if(!["active", "Active", undefined].includes(profile.status)) return null;
+  if(membershipSnapshot.exists()){
+    const membership = membershipSnapshot.data();
+    if(membership.messId !== messId ||
+      (membership.uid && membership.uid !== uid) ||
+      !["active", "Active", undefined].includes(membership.status) ||
+      !["admin", "manager", "viewer"].includes(membership.role)) return null;
+    return { ...profile, ...membership, uid, messId };
+  }
+  if(profile.messId !== messId) return null;
+  return { ...profile, uid, messId };
+}
+
 export function collection(db, name, ...segments){
   if(name === "users"){
     return query(

@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import {
   collection,
   currentMessId,
+  getCurrentMessActor,
   doc,
   getDoc,
   getDocs,
@@ -37,6 +38,7 @@ const reconciliationTable = document.getElementById("fundReconciliationHistory")
 let manager = null;
 let messId = null;
 let transactions = [];
+let ledgerTransactions = [];
 let reconciliations = [];
 let busy = false;
 
@@ -110,8 +112,14 @@ function expenseAuditSnapshot(expense){
   };
 }
 
+let activeCurrencyContext = { currencyPeriodId:null, currencyCode:"BDT", currencySymbol:"৳", currencyVersion:1, isOpen:true };
+
 function createTxRecord(options){
+  if(!activeCurrencyContext.isOpen){
+    throw new Error("The Currency Period is closed. Open a new period before recording Fund transactions.");
+  }
   return buildFundTransaction({
+    ...activeCurrencyContext,
     ...options,
     messId,
     createdBy: auth.currentUser.uid,
@@ -200,8 +208,8 @@ function renderHistory(){
       item.type,
       item.memberName || item.source || "—",
       item.description,
-      item.direction === "inflow" ? formatFundMoney(item.amountCents) : "—",
-      item.direction === "outflow" ? formatFundMoney(item.amountCents) : "—",
+      item.direction === "inflow" ? formatFundMoney(item.amountCents,item.currencySymbol || "৳") : "—",
+      item.direction === "outflow" ? formatFundMoney(item.amountCents,item.currencySymbol || "৳") : "—",
       item.relatedRecordId || "—",
       item.createdByName || item.createdBy
     ]);
@@ -222,11 +230,11 @@ function renderReconciliationHistory(){
     appendRow(reconciliationTable, [
       item.date,
       item.reference,
-      formatFundMoney(item.ledgerBalanceCents),
-      formatFundMoney(item.physicalBalanceCents),
+      formatFundMoney(item.ledgerBalanceCents,item.currencySymbol || "৳"),
+      formatFundMoney(item.physicalBalanceCents,item.currencySymbol || "৳"),
       item.differenceCents === 0
-        ? formatFundMoney(0)
-        : `${item.differenceCents > 0 ? "+" : "−"}${formatFundMoney(Math.abs(item.differenceCents))}`,
+        ? formatFundMoney(0,activeCurrencyContext.currencySymbol)
+        : `${item.differenceCents > 0 ? "+" : "−"}${formatFundMoney(Math.abs(item.differenceCents),item.currencySymbol || "৳")}`,
       item.note,
       item.createdByName || item.createdBy,
       item.adjustmentTransactionId || "Not adjusted"
@@ -238,16 +246,16 @@ function renderTransactions(summary){
   document.getElementById("fundOpeningBalance").textContent =
     summary.openingBalanceCents === null
       ? "Unverified"
-      : formatFundMoney(summary.openingBalanceCents);
+      : formatFundMoney(summary.openingBalanceCents,activeCurrencyContext.currencySymbol);
   document.getElementById("fundInflows").textContent =
-    summary.verified ? formatFundMoney(summary.inflowsCents) : "Unavailable";
+    summary.verified ? formatFundMoney(summary.inflowsCents,activeCurrencyContext.currencySymbol) : "Unavailable";
   document.getElementById("fundOutflows").textContent =
-    summary.verified ? formatFundMoney(summary.outflowsCents) : "Unavailable";
+    summary.verified ? formatFundMoney(summary.outflowsCents,activeCurrencyContext.currencySymbol) : "Unavailable";
   document.getElementById("fundBalance").textContent =
     summary.verified
-      ? formatFundMoney(summary.balanceCents)
+      ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)
       : "Unavailable — Opening Balance Required";
-  const latestTransaction = transactions.slice().sort((left, right)=>
+  const latestTransaction = ledgerTransactions.slice().sort((left, right)=>
     String(right.date).localeCompare(String(left.date)) ||
     String(right.transactionId).localeCompare(String(left.transactionId))
   )[0];
@@ -256,12 +264,16 @@ function renderTransactions(summary){
   const cashBalance = document.getElementById("cashBalance");
   if(cashBalance){
     cashBalance.textContent = summary.verified
-      ? formatFundMoney(summary.balanceCents)
+      ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)
       : "Unavailable";
   }
-  openingForm.hidden = transactions.some((item)=>item.type === "opening_balance");
+  openingForm.hidden = ledgerTransactions.some((item)=>item.type === "opening_balance");
+  openingForm.querySelector("button[type=submit]").disabled = !activeCurrencyContext.isOpen;
 
   const latestReconciliation = reconciliations
+    .filter(item => activeCurrencyContext.currencyPeriodId
+      ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+      : !item.currencyPeriodId)
     .slice()
     .sort((left, right)=>String(right.date).localeCompare(String(left.date)))[0];
   document.getElementById("fundReconciliationStatus").textContent =
@@ -269,23 +281,25 @@ function renderTransactions(summary){
       ? "No Fund reconciliation has been recorded."
       : latestReconciliation.differenceCents === 0
         ? `Last reconciliation matched on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy}. ${latestReconciliation.note}`
-        : `Last reconciliation on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy} differed by ${formatFundMoney(Math.abs(latestReconciliation.differenceCents))}; ${latestReconciliation.adjustmentTransactionId ? `adjustment ${latestReconciliation.adjustmentTransactionId}` : "no adjustment was recorded"}. ${latestReconciliation.note}`;
-  showStatus(summary.verified
-    ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents)}`
+        : `Last reconciliation on ${latestReconciliation.date} by ${latestReconciliation.createdByName || latestReconciliation.createdBy} differed by ${formatFundMoney(Math.abs(latestReconciliation.differenceCents),latestReconciliation.currencySymbol || activeCurrencyContext.currencySymbol)}; ${latestReconciliation.adjustmentTransactionId ? `adjustment ${latestReconciliation.adjustmentTransactionId}` : "no adjustment was recorded"}. ${latestReconciliation.note}`;
+  showStatus(!activeCurrencyContext.isOpen
+    ? `Currency Period closed — read-only balance: ${summary.verified ? formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol) : "Unavailable"}.`
+    : summary.verified
+      ? `Verified Fund balance: ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)}`
     : summary.reason === "opening_balance_required"
       ? "Opening Balance: Unverified. Fund Balance: Unavailable — Opening Balance Required."
       : `Fund balance unavailable: ${summary.reason}.`);
 
   const hasOpeningBalance = summary.verified;
-  incomeForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance;
-  reconciliationForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance;
+  incomeForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance || !activeCurrencyContext.isOpen;
+  reconciliationForm.querySelector("button[type=submit]").disabled = !hasOpeningBalance || !activeCurrencyContext.isOpen;
   renderHistory();
   renderReconciliationHistory();
 }
 
 function formatAmountOrUnavailable(cents){
   return Number.isSafeInteger(cents) && cents >= 0
-    ? formatFundMoney(cents)
+    ? formatFundMoney(cents,activeCurrencyContext.currencySymbol)
     : "Unavailable";
 }
 
@@ -293,9 +307,12 @@ function renderPaymentQueues(expenses, personalExpenses, summary){
   fixedTable.replaceChildren();
   marketTable.replaceChildren();
   personalTable.replaceChildren();
-  if(!summary.verified){
-    appendEmpty(fixedTable, "Verify an opening balance before recording payments.", 4);
-    appendEmpty(marketTable, "Verify an opening balance before recording payments.", 4);
+  if(!summary.verified || !activeCurrencyContext.isOpen){
+    const message = !activeCurrencyContext.isOpen
+      ? "Currency Period closed — payment actions are read-only."
+      : "Verify an opening balance before recording payments.";
+    appendEmpty(fixedTable, message, 4);
+    appendEmpty(marketTable, message, 4);
   }else{
     const fixed = expenses.filter((item)=>
       item.expenseType === "fixed" &&
@@ -325,7 +342,7 @@ function renderPaymentQueues(expenses, personalExpenses, summary){
       const row = appendRow(marketTable, [
         expense.date,
         expense.voucherNo || expense.id,
-        amountCents === null ? "Unavailable" : formatFundMoney(amountCents)
+        amountCents === null ? "Unavailable" : formatFundMoney(amountCents,activeCurrencyContext.currencySymbol)
       ]);
       const actionCell = document.createElement("td");
       if(amountCents === null){
@@ -398,7 +415,19 @@ async function loadFund(){
       getDocs(collection(db, "personalExpenses")),
       getDoc(doc(db, "settings", "mess_settings"))
     ]);
+    const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
+    activeCurrencyContext = {
+      currencyPeriodId: preferences.activeCurrencyPeriodId || preferences.lastClosedCurrencyPeriodId || null,
+      currencyCode: preferences.currencyCode || "BDT",
+      currencySymbol: preferences.currency || "৳",
+      currencyVersion: Number.isSafeInteger(preferences.currencyVersion) ? preferences.currencyVersion : 1,
+      isOpen: Boolean(preferences.activeCurrencyPeriodId) ||
+        (!preferences.lastClosedCurrencyPeriodId && (!Number.isSafeInteger(preferences.currencyVersion) || preferences.currencyVersion <= 1))
+    };
     transactions = transactionSnapshot.docs.map((item)=>item.data());
+    ledgerTransactions = transactions.filter(item => activeCurrencyContext.currencyPeriodId
+      ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+      : !item.currencyPeriodId);
     reconciliations = reconciliationSnapshot.docs.map((item)=>item.data());
     const memberFilter = document.getElementById("fundFilterMember");
     const selectedMember = memberFilter.value;
@@ -409,10 +438,9 @@ async function loadFund(){
     if([...memberFilter.options].some((option)=>option.value === selectedMember)){
       memberFilter.value = selectedMember;
     }
-    const summary = summarizeFundLedger(transactions);
+    const summary = summarizeFundLedger(ledgerTransactions);
     renderTransactions(summary);
     const fundAlert = document.getElementById("fundLowBalanceAlert");
-    const preferences = settingsSnapshot.exists() ? settingsSnapshot.data() : {};
     if(preferences.fundLowAlertEnabled === true){
       const thresholdCents = parseFundAmountToCents(
         String(preferences.fundLowBalanceLimit ?? 0),
@@ -422,7 +450,7 @@ async function loadFund(){
         fundAlert.textContent = "Fund balance alert is enabled, but the opening balance is not verified yet.";
         fundAlert.hidden = false;
       }else if(summary.balanceCents <= thresholdCents){
-        fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents)} is at or below the ${formatFundMoney(thresholdCents)} threshold.`;
+        fundAlert.textContent = `Low Fund balance alert: current verified balance ${formatFundMoney(summary.balanceCents,activeCurrencyContext.currencySymbol)} is at or below the ${formatFundMoney(thresholdCents,activeCurrencyContext.currencySymbol)} threshold.`;
         fundAlert.hidden = false;
       }else{
         fundAlert.hidden = true;
@@ -448,7 +476,9 @@ async function loadFund(){
 
 async function requireVerifiedOpening(){
   const snapshot = await getDocs(collection(db, "fundTransactions"));
-  const summary = summarizeFundLedger(snapshot.docs.map((item)=>item.data()));
+  const summary = summarizeFundLedger(snapshot.docs.map((item)=>item.data()).filter(item => activeCurrencyContext.currencyPeriodId
+    ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+    : !item.currencyPeriodId));
   if(!summary.verified){
     throw new Error("Record a verified opening balance before other Fund operations.");
   }
@@ -522,7 +552,8 @@ async function saveOpeningBalance(event){
       auditId,
       confirmedActual:document.getElementById("fundOpeningConfirmed").checked
     });
-    const transactionRef = doc(db, "fundTransactions", "opening_balance");
+    const openingTransactionId = makeFundTransactionId("opening_balance",null,activeCurrencyContext.currencyPeriodId);
+    const transactionRef = doc(db, "fundTransactions", openingTransactionId);
     const auditRef = doc(db, "membershipAudit", auditId);
     await runTransaction(db, async(transaction)=>{
       const existing = await transaction.get(transactionRef);
@@ -532,7 +563,7 @@ async function saveOpeningBalance(event){
       transaction.set(transactionRef, transactionRecord);
       transaction.set(auditRef, auditData(
         "fund_opening_balance",
-        "opening_balance",
+        openingTransactionId,
         null,
         { amountCents, date, description }
       ));
@@ -585,6 +616,9 @@ async function saveOtherIncome(event){
 
 async function saveReconciliation(event){
   event.preventDefault();
+  if(!activeCurrencyContext.isOpen){
+    throw new Error("The Currency Period is closed. Open a new period before recording reconciliation.");
+  }
   if(busy) return;
   busy = true;
   const button = reconciliationForm.querySelector("button[type=submit]");
@@ -614,7 +648,9 @@ async function saveReconciliation(event){
       if(await transaction.get(reconciliationRef)){
         throw new Error("This reconciliation reference has already been used.");
       }
-      const ledgerSummary = summarizeFundLedger(await transaction.getCollectionData("fundTransactions"));
+      const ledgerSummary = summarizeFundLedger((await transaction.getCollectionData("fundTransactions")).filter(item => activeCurrencyContext.currencyPeriodId
+        ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+        : !item.currencyPeriodId));
       const result = calculateReconciliation(ledgerSummary, physicalBalanceCents);
       const adjustmentId = result.adjustmentType
         ? makeFundTransactionId(result.adjustmentType, reconciliationId)
@@ -636,6 +672,10 @@ async function saveReconciliation(event){
         physicalBalanceCents:result.physicalBalanceCents,
         differenceCents:result.differenceCents,
         note,
+        currencyCode:activeCurrencyContext.currencyCode,
+        currencySymbol:activeCurrencyContext.currencySymbol,
+        currencyVersion:activeCurrencyContext.currencyVersion,
+        ...(activeCurrencyContext.currencyPeriodId ? {currencyPeriodId:activeCurrencyContext.currencyPeriodId} : {}),
         createdBy:auth.currentUser.uid,
         createdByName:manager.username || manager.name || auth.currentUser.email || auth.currentUser.uid,
         createdAt:serverTimestamp(),
@@ -734,7 +774,9 @@ async function payFixedExpense(expenseId){
       if(!live) throw new Error("Fixed Expense not found.");
       if(await transaction.get(transactionRef)) throw new Error("This Fixed Expense has already been paid from the Fund.");
       assertFundOutflowAvailable(
-        summarizeFundLedger(await transaction.getCollectionData("fundTransactions")),
+        summarizeFundLedger((await transaction.getCollectionData("fundTransactions")).filter(item => activeCurrencyContext.currencyPeriodId
+        ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+        : !item.currencyPeriodId)),
         amountCents
       );
       const liveAmount = assertExpenseEligibleForFundPayment(live, messId);
@@ -817,7 +859,9 @@ async function payMarketExpense(expenseId){
       if(!live) throw new Error("Market purchase not found.");
       if(await transaction.get(transactionRef)) throw new Error("This market purchase was already paid from the Fund.");
       assertFundOutflowAvailable(
-        summarizeFundLedger(await transaction.getCollectionData("fundTransactions")),
+        summarizeFundLedger((await transaction.getCollectionData("fundTransactions")).filter(item => activeCurrencyContext.currencyPeriodId
+        ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+        : !item.currencyPeriodId)),
         amountCents
       );
       const liveAmount = amountFromLegacyExpense(live.amount);
@@ -956,7 +1000,9 @@ async function settleReimbursement(expenseId){
       if(!live) throw new Error("Personal Expense not found.");
       if(await transaction.get(transactionRef)) throw new Error("This reimbursement was already settled.");
       assertFundOutflowAvailable(
-        summarizeFundLedger(await transaction.getCollectionData("fundTransactions")),
+        summarizeFundLedger((await transaction.getCollectionData("fundTransactions")).filter(item => activeCurrencyContext.currencyPeriodId
+        ? item.currencyPeriodId === activeCurrencyContext.currencyPeriodId
+        : !item.currencyPeriodId)),
         amountCents
       );
       const payable = assertReimbursementPending(live, messId);
@@ -1006,12 +1052,12 @@ async function initialize(){
     const user = auth.currentUser || await authReady;
     if(!user) throw new Error("Sign in as a Mess Manager/Admin to manage the Fund.");
     messId = currentMessId();
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-    if(!profileSnapshot.exists() || !canManageFund(profileSnapshot.data(), messId)){
+    const actor = await getCurrentMessActor(db, user.uid);
+    if(!actor || !canManageFund(actor, messId)){
       panel.hidden = true;
       return;
     }
-    manager = profileSnapshot.data();
+    manager = actor;
     panel.hidden = false;
     document.getElementById("fundOpeningDate").value = today();
     document.getElementById("fundIncomeDate").value = today();

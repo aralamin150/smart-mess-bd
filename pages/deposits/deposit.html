@@ -95,6 +95,16 @@ box-shadow:
 
 }
 
+@media print{
+  body{background:#fff!important}
+  #sidebar,.mobile-navbar,.mobile-bottom-nav,#depositFilterBar,#searchPayment,#clearDepositFilters,#printDepositReport,#shareDepositReport,.header-card .btn,.card-header button{display:none!important}
+  .main-card,.card{box-shadow:none!important;border:1px solid #ddd!important}
+  .table{font-size:10px}
+  .table th,.table td{padding:5px!important}
+}
+#depositFilterBar .form-control,#depositFilterBar .form-select{height:44px}
+#memberDepositContext{line-height:1.45;color:#526070}
+#depositFilterSummary{font-weight:600}
 </style>
 
 <link rel="stylesheet" href="../../assets/css/responsive.css">
@@ -418,7 +428,7 @@ Member
 
 <select
 id="memberName"
-class="form-control"
+class="form-select"
 required>
 
 <option>
@@ -428,6 +438,7 @@ Select Member
 </option>
 
 </select>
+<div id="memberDepositContext" class="form-text mt-1" aria-live="polite">Select a member to view their current deposit context.</div>
 
 </div>
 
@@ -476,7 +487,7 @@ Payment Method
 
 <select
 id="paymentMethod"
-class="form-control">
+class="form-select">
 
 <option>
 
@@ -575,19 +586,50 @@ Save Deposit
 
 </div>
 
+<div class="card mt-4" id="bulkDepositPanel">
+  <div class="card-header bg-success text-white"><h5 class="mb-0">Bulk Deposit — All Active Members</h5></div>
+  <div class="card-body">
+    <p class="small text-muted">Enter each member's received amount. All rows save in one atomic operation; if any row fails, none are posted.</p>
+    <div class="row g-2 mb-3">
+      <div class="col-md-3"><label class="form-label" for="bulkDepositDate">Date</label><input id="bulkDepositDate" class="form-control" type="date" required></div>
+      <div class="col-md-3"><label class="form-label" for="bulkPaymentMethod">Method</label><select id="bulkPaymentMethod" class="form-select"><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div>
+      <div class="col-md-3"><label class="form-label" for="bulkBatchReference">Batch Reference</label><input id="bulkBatchReference" class="form-control" maxlength="60" placeholder="BULK-20261219-001" required></div>
+      <div class="col-md-3"><label class="form-label" for="bulkDepositNote">Payment Note</label><input id="bulkDepositNote" class="form-control" maxlength="500" placeholder="Bulk deposit details" required></div>
+    </div>
+    <div class="table-responsive"><table class="table table-sm table-bordered align-middle">
+      <thead><tr><th>Member</th><th>Received Amount</th></tr></thead>
+      <tbody id="bulkDepositMembers"></tbody>
+    </table></div>
+    <div class="form-check mb-3"><input id="bulkDepositConfirmed" class="form-check-input" type="checkbox"><label class="form-check-label" for="bulkDepositConfirmed">I confirm all entered amounts were actually received into the Mess Fund.</label></div>
+    <button type="button" id="saveBulkDeposits" class="btn btn-success w-100">Save Deposits for All Members</button>
+    <div id="bulkDepositStatus" class="small mt-2" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
 <br>
 <!-- SEARCH -->
 
 <div class="card mb-3">
 
 <div class="card-body">
-
-<input
-type="text"
-id="searchPayment"
-class="form-control"
-placeholder="🔍 Search Member / Receipt No">
-
+<div class="row g-2 mb-3" id="depositFilterBar">
+  <div class="col-md-3"><label class="form-label" for="depositFilterMember">Member</label><select id="depositFilterMember" class="form-select"><option value="">All members</option></select></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterFrom">From date</label><input id="depositFilterFrom" class="form-control" type="date"></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterTo">To date</label><input id="depositFilterTo" class="form-control" type="date"></div>
+  <div class="col-md-2"><label class="form-label" for="depositFilterMethod">Method</label><select id="depositFilterMethod" class="form-select"><option value="">All methods</option><option>Cash</option><option>bKash</option><option>Nagad</option><option>Rocket</option><option>Bank</option></select></div>
+  <div class="col-md-3"><label class="form-label" for="depositFilterStatus">Status</label><select id="depositFilterStatus" class="form-select"><option value="">All statuses</option><option value="PAID">Paid</option><option value="legacy">Legacy / Unverified</option></select></div>
+</div>
+<div class="input-group mb-3">
+  <input type="search" id="searchPayment" class="form-control" placeholder="🔍 Search member, receipt or transaction ID">
+  <button type="button" id="clearDepositFilters" class="btn btn-outline-secondary">Clear filters</button>
+</div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <small id="depositFilterSummary" class="text-muted" aria-live="polite">All deposits</small>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" id="printDepositReport" class="btn btn-outline-dark btn-sm"><i class="fas fa-print me-1"></i>Print filtered report</button>
+    <button type="button" id="shareDepositReport" class="btn btn-outline-primary btn-sm"><i class="fas fa-share-nodes me-1"></i>Share report</button>
+  </div>
+</div>
 </div>
 
 </div>
@@ -806,7 +848,7 @@ new Date()
 
 <script src="../../assets/js/language.js"></script>
 
-<script src="../../assets/js/sidebar.js"></script>
+<script src="../../assets/js/sidebar.js" data-desktop-sidebar></script>
 <script src="../../assets/js/display-controls.js"></script>
 <script type="module" src="../../assets/js/report-export.js"></script>
 </body>

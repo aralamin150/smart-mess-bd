@@ -141,6 +141,32 @@ value;
 // DASHBOARD LOAD
 // =====================================
 
+function renderDashboardSubscription(profile){
+  const subscription = profile?.subscription && typeof profile.subscription === "object"
+    ? profile.subscription : {};
+  const plan = subscription.planName || subscription.plan || profile?.subscriptionPlan || "Not assigned";
+  const status = String(subscription.status || profile?.subscriptionStatus || "active").replaceAll("_", " ");
+  const expiryValue = subscription.expiresAt || subscription.validUntil || subscription.endDate || profile?.subscriptionExpiresAt || profile?.subscription?.expiresAt || null;
+  let expiryText = "Expiry not configured by Admin";
+  if(expiryValue){
+    const expiryDate = expiryValue?.toDate ? expiryValue.toDate() : (typeof expiryValue === "number" ? new Date(expiryValue) : new Date(expiryValue));
+    if(!Number.isNaN(expiryDate.getTime())){
+      const days = Math.ceil((expiryDate.getTime() - Date.now()) / 86400000);
+      expiryText = expiryDate.toLocaleDateString("en-GB") + (days >= 0 ? ` · ${days} days left` : " · Expired");
+    }else{
+      expiryText = "Expiry date is invalid";
+    }
+  }
+  setText(document.getElementById("dashboardSubscriptionPlan"), plan);
+  setText(document.getElementById("dashboardSubscriptionStatus"), status);
+  setText(document.getElementById("dashboardSubscriptionExpiry"), expiryText);
+  const statusNode = document.getElementById("dashboardSubscriptionStatus");
+  if(statusNode){
+    statusNode.classList.toggle("text-danger", ["expired","suspended","cancelled"].includes(status.toLowerCase()));
+    statusNode.classList.toggle("text-success", ["active","trial","paid"].includes(status.toLowerCase()));
+  }
+}
+
 async function loadDashboard(){
 
 try{
@@ -449,12 +475,22 @@ setText(document.getElementById('averageMealsPerMember'), activeMembers > 0 ? (t
 // ====================
 
 const mealRateCents = mealSummary.mealRateCents;
-setText(
-  mealRateText,
-  mealRateCents === null
-    ? 'Unavailable'
-    : `${formatCents(mealRateCents)} ৳`
-);
+const mealRateTitle = document.getElementById("mealRateTitle");
+const mealRateNote = document.getElementById("mealRateNote");
+if(mealRateCents !== null){
+  setText(mealRateText, `${formatCents(mealRateCents)} ৳`);
+  setText(mealRateTitle, "Verified Meal Rate");
+  setText(mealRateNote, "Based on verified monthly food cost");
+}else if(totalMeals > 0 && foodExpense > 0){
+  const estimatedRate = foodExpense / totalMeals;
+  setText(mealRateText, `${estimatedRate.toFixed(2)} ৳`);
+  setText(mealRateTitle, "Estimated Meal Rate");
+  setText(mealRateNote, "Provisional: food expenses ÷ meal units; not a closed monthly rate");
+}else{
+  setText(mealRateText, "Not available");
+  setText(mealRateTitle, "Meal Rate");
+  setText(mealRateNote, mealSummary.warnings?.[0] || "Add meal and food-cost records first");
+}
 
 
 // ====================
@@ -1008,6 +1044,20 @@ keys.forEach((key)=>{
 });
 }
 
+function withDashboardStartupTimeout(promise, timeoutMs = 15000){
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject)=>{
+      timer = window.setTimeout(()=>{
+        const error = new Error('Firebase account check timed out. Check your connection and try again.');
+        error.code = 'smart-mess/dashboard-startup-timeout';
+        reject(error);
+      }, timeoutMs);
+    })
+  ]).finally(()=>window.clearTimeout(timer));
+}
+
 function isCurrentDashboardUser(generation, uid){
 return generation === dashboardAuthGeneration
   && auth.currentUser?.uid === uid;
@@ -1029,7 +1079,7 @@ if(!user?.emailVerified){
 }
 
 try{
-  const profileSnapshot = await getDoc(doc(db, 'users', user.uid));
+  const profileSnapshot = await withDashboardStartupTimeout(getDoc(doc(db, 'users', user.uid)));
   if(!isCurrentDashboardUser(generation, user.uid)){
     return;
   }
@@ -1039,19 +1089,11 @@ try{
   }
 
   const profile = profileSnapshot.data();
-  dashboardProfile = profile;
   if(
     typeof profile.email !== 'string' ||
-    profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase() ||
-    typeof profile.messId !== 'string' ||
-    !profile.messId.trim()
+    profile.email.trim().toLowerCase() !== user.email?.trim().toLowerCase()
   ){
     throw new Error('Account profile does not match the signed-in account.');
-  }
-
-  if(profile.accountType === 'mess_member'){
-    window.location.replace('pages/members/dashboard.html');
-    return;
   }
 
   if(profile.status === 'disabled'){
@@ -1061,13 +1103,93 @@ try{
     return;
   }
 
+  // Spark-plan compatible account resolution:
+  // Cloud Functions are unavailable on Firebase Spark. Legacy/single-Mess
+  // accounts are resolved from the authenticated user's own profile document.
+  // Do not call listMyMessMemberships() here: that callable would leave the
+  // dashboard permanently pending on projects that cannot deploy Functions.
+  if(!isCurrentDashboardUser(generation, user.uid)) return;
+  const selectedMessId = profile.messId;
+  if(typeof selectedMessId !== 'string' || !selectedMessId.trim()){
+    throw new Error('এই অ্যাকাউন্টের সঙ্গে কোনো মেস যুক্ত নেই।');
+  }
+  if(!['admin', 'manager', 'viewer', 'member'].includes(profile.role)){
+    throw new Error('এই অ্যাকাউন্টের Mess role যাচাই করা যায়নি।');
+  }
+  const selectedMembership = {
+    messId: selectedMessId,
+    messName: profile.messName || profile.name || 'My Mess',
+    role: profile.role,
+    status: profile.status || 'active',
+    ...(profile.memberId ? { memberId: profile.memberId } : {})
+  };
+  const memberships = [selectedMembership];
+  if(selectedMembership.role === "viewer" && typeof selectedMembership.memberId === "string"){
+    sessionStorage.setItem("messId", selectedMessId);
+    localStorage.setItem("messId", selectedMessId);
+    sessionStorage.setItem("userRole", "viewer");
+    localStorage.setItem("userRole", "viewer");
+    sessionStorage.setItem("accountType", "mess_member");
+    localStorage.setItem("accountType", "mess_member");
+    sessionStorage.setItem("memberId", selectedMembership.memberId);
+    localStorage.setItem("memberId", selectedMembership.memberId);
+    window.location.replace("pages/members/dashboard.html");
+    return;
+  }
+  let messSubscription = {};
+  try{
+    const messSnapshot = await withDashboardStartupTimeout(
+      getDoc(doc(db, "messes", selectedMessId)),
+      10000
+    );
+    if(messSnapshot.exists()) messSubscription = messSnapshot.data();
+  }catch(subscriptionReadError){
+    console.warn("Mess subscription summary could not be read:", subscriptionReadError);
+  }
+  const profileWithSubscription = {
+    ...profile,
+    messName: profile.messName || messSubscription.name,
+    subscription: {
+      ...(messSubscription.subscription && typeof messSubscription.subscription === "object" ? messSubscription.subscription : {}),
+      ...(profile.subscription && typeof profile.subscription === "object" ? profile.subscription : {})
+    },
+    subscriptionPlan: profile.subscriptionPlan || messSubscription.subscriptionPlan,
+    subscriptionStatus: profile.subscriptionStatus || messSubscription.subscriptionStatus,
+    subscriptionExpiresAt: profile.subscriptionExpiresAt || messSubscription.subscriptionExpiresAt
+  };
+  dashboardProfile = { ...profileWithSubscription, ...selectedMembership, uid: user.uid, messId: selectedMessId };
+  renderDashboardSubscription(dashboardProfile);
+  const switcherWrap = document.getElementById('messSwitcherWrap');
+  const switcher = document.getElementById('messSwitcher');
+  if(switcher && switcherWrap){
+    switcher.replaceChildren();
+    memberships.forEach(item=>{
+      const option = document.createElement('option');
+      option.value = item.messId;
+      option.textContent = `${item.messName} (${item.role})`;
+      option.selected = item.messId === selectedMessId;
+      switcher.appendChild(option);
+    });
+    switcherWrap.classList.toggle('d-none', memberships.length < 2);
+    switcher.onchange = ()=>{
+      const next = memberships.find(item => item.messId === switcher.value);
+      if(!next) return;
+      sessionStorage.setItem('messId', next.messId);
+      localStorage.setItem('messId', next.messId);
+      sessionStorage.setItem('userRole', next.role);
+      localStorage.setItem('userRole', next.role);
+      window.location.reload();
+    };
+  }
+
   const storedAccount = {
-    userRole: profile.role,
-    userStatus: profile.status || 'active',
+    userRole: selectedMembership.role,
+    userStatus: selectedMembership.status || 'active',
     username: profile.username || user.email,
-    messId: profile.messId,
-    accountType: profile.accountType || 'user',
-    ...(profile.memberId ? {memberId: profile.memberId} : {})
+    messId: selectedMessId,
+    accountType: selectedMembership.role === 'viewer' && typeof selectedMembership.memberId === 'string'
+      ? 'mess_member' : 'user',
+    ...(selectedMembership.memberId ? {memberId: selectedMembership.memberId} : {})
   };
   Object.entries(storedAccount).forEach(([key, value])=>{
     sessionStorage.setItem(key, value);
@@ -1075,10 +1197,14 @@ try{
   });
 
   for(const id of ['usersMenu', 'settingsMenu', 'adminDashboardMenu']){
-    document.getElementById(id)?.classList.toggle('d-none', profile.role !== 'admin');
+    document.getElementById(id)?.classList.toggle('d-none', selectedMembership.role !== 'admin');
   }
-  document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', profile.role === 'member');
+  document.getElementById('expenseQuickBtn')?.classList.toggle('d-none', selectedMembership.role === 'member');
 
+  const dashboardLoader = document.getElementById('loader');
+  if(dashboardLoader){
+    dashboardLoader.style.display = 'none';
+  }
   document.body.classList.remove('dashboard-auth-pending');
   loadDashboard();
   loadMessInfo();

@@ -568,7 +568,17 @@ Version 1.0 | Smart Cloud ERP
   }
 
   try{
-    await import("./assets/js/login.js");
+    let importTimer;
+    try{
+      await Promise.race([
+        import("./assets/js/login.js"),
+        new Promise((_, reject)=>{
+          importTimer = window.setTimeout(()=>reject(new Error("Login module startup timed out")), 15000);
+        })
+      ]);
+    }finally{
+      window.clearTimeout(importTimer);
+    }
   }catch(error){
     console.warn("Login page startup failed", { type: error?.name || "unknown" });
     message = "লগইন পেজটি পুরোপুরি লোড হয়নি। পেজটি আবার খুলুন বা অ্যাডমিনকে জানান।";

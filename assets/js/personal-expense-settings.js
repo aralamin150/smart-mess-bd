@@ -2,6 +2,7 @@ import { auth, db } from "../../firebase/firebase-config.js";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   currentMessId,
+  getCurrentMessActor,
   doc,
   getDoc,
   runTransaction,
@@ -31,8 +32,8 @@ async function initialize(){
     const user = auth.currentUser || await authReady;
     if(!user) throw new Error("Sign in as a Mess Manager/Admin to change this setting.");
     const messId = currentMessId();
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-    if(!profileSnapshot.exists() || !canManageExpenses(profileSnapshot.data(), messId)){
+    const actor = await getCurrentMessActor(db, user.uid);
+    if(!actor || !canManageExpenses(actor, messId)){
       panel.hidden = true;
       return;
     }
@@ -68,8 +69,8 @@ toggle.addEventListener("change", async()=>{
     const user = auth.currentUser || await authReady;
     if(!user) throw new Error("Sign in again before changing settings.");
     const messId = currentMessId();
-    const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-    if(!profileSnapshot.exists() || !canManageExpenses(profileSnapshot.data(), messId)){
+    const actor = await getCurrentMessActor(db, user.uid);
+    if(!actor || !canManageExpenses(actor, messId)){
       throw new Error("Only an active Manager/Admin can change this setting.");
     }
     const settingRef = doc(db, "moduleSettings", "personalExpense");
@@ -90,7 +91,7 @@ toggle.addEventListener("change", async()=>{
         recordType: "expense",
         messId,
         actorUid: user.uid,
-        actorRole: profileSnapshot.data().role,
+        actorRole: actor.role,
         recordId: "moduleSettings/personalExpense",
         action: enabled
           ? "personal_expense_enabled"

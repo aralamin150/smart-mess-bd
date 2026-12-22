@@ -1,8 +1,10 @@
 import { auth, db } from "../../firebase/firebase-config.js";
 import { summarizeFundLedger, validateFundDepositLinks } from "./fund-helpers.mjs";
+import { activateGlobalAdmin, saveGlobalMenuRegistry } from "./backend-client.js";
 import { moneyToCents, sumMoneyInCents } from "./report-helpers.mjs";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
+import { collection, doc, getDoc, getDocs, serverTimestamp, setDoc, tenantCollection, tenantDoc, updateDoc } from "../../firebase/tenant-data.js";
+import { doc as rootDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const state = document.getElementById("adminState");
 const content = document.getElementById("adminContent");
@@ -15,6 +17,158 @@ let tenantId = null;
 let plans = [];
 
 function showError(message){ state.className = "alert alert-danger"; state.textContent = message; }
+const defaultGlobalMenus = [{"id":"dashboard","label":"Dashboard","path":"dashboard.html","parentId":null,"icon":"🏠","order":10,"roles":["admin","manager","viewer"],"enabled":true},{"id":"members","label":"Members","path":"pages/members/members.html","parentId":null,"icon":"👥","order":20,"roles":["admin","manager","viewer"],"enabled":true},{"id":"meals","label":"Meals","path":"pages/meals/meals.html","parentId":null,"icon":"🍛","order":30,"roles":["admin","manager","viewer"],"enabled":true},{"id":"expenses","label":"Expenses","path":"pages/expenses/expenses.html","parentId":null,"icon":"💰","order":40,"roles":["admin","manager","viewer"],"enabled":true},{"id":"bills","label":"Bills","path":"pages/reports/Bills.html","parentId":null,"icon":"📄","order":50,"roles":["admin","manager","viewer"],"enabled":true},{"id":"reports","label":"Reports","path":"pages/reports/reports.html","parentId":null,"icon":"📊","order":60,"roles":["admin","manager","viewer"],"enabled":true},{"id":"deposits","label":"Deposit","path":"pages/deposits/deposit.html","parentId":null,"icon":"💳","order":70,"roles":["admin","manager","viewer"],"enabled":true},{"id":"bazar-duty","label":"Bazar Duty","path":"pages/bazar-duty/bazar-duty.html","parentId":null,"icon":"🛒","order":80,"roles":["admin","manager","viewer"],"enabled":true},{"id":"menu","label":"Menu","path":"pages/menu/menu.html","parentId":null,"icon":"🍽️","order":90,"roles":["admin","manager","viewer"],"enabled":true},{"id":"users","label":"Users","path":"pages/users/users.html","parentId":null,"icon":"🔐","order":100,"roles":["admin","manager"],"enabled":true},{"id":"settings","label":"Settings","path":"pages/settings/settings.html","parentId":null,"icon":"⚙️","order":110,"roles":["admin","manager"],"enabled":true},{"id":"admin-dashboard","label":"Admin Dashboard","path":"admin-dashboard.html","parentId":null,"icon":"🛠️","order":120,"roles":["admin"],"enabled":true},{"id":"admin-users","label":"Admin Users","path":"admin-users.html","parentId":"admin-dashboard","icon":"👤","order":130,"roles":["admin"],"enabled":true},{"id":"admin-activity","label":"Admin Activity","path":"admin-activity.html","parentId":"admin-dashboard","icon":"🧾","order":140,"roles":["admin"],"enabled":true},{"id":"developer","label":"Developer","path":"developer.html","parentId":null,"icon":"👨‍💻","order":150,"roles":["admin"],"enabled":true}];
+let globalMenus = [];
+let editingGlobalMenuId = null;
+
+function menuStatus(message, error = false){
+  const element = document.getElementById("globalMenuStatus");
+  if(element){ element.textContent = message; element.className = "small align-self-center " + (error ? "text-danger" : "text-success"); }
+}
+function resetGlobalMenuForm(){
+  const form = document.getElementById("globalMenuForm");
+  if(!form) return;
+  form.reset();
+  editingGlobalMenuId = null;
+  document.getElementById("globalMenuId").disabled = false;
+  document.getElementById("globalMenuEnabled").checked = true;
+  document.getElementById("globalMenuOrder").value = "100";
+  document.querySelectorAll(".global-menu-role").forEach(input => input.checked = true);
+  document.getElementById("globalMenuSave").textContent = "Save menu item";
+  menuStatus("");
+  renderGlobalMenus();
+}
+function renderGlobalMenus(){
+  const rows = document.getElementById("globalMenuRows");
+  const parent = document.getElementById("globalMenuParent");
+  if(!rows || !parent) return;
+  parent.replaceChildren();
+  const rootOption = document.createElement("option");
+  rootOption.value = "";
+  rootOption.textContent = "Top-level menu";
+  parent.append(rootOption);
+  for(const entry of globalMenus){
+    const option = document.createElement("option");
+    option.value = entry.id;
+    option.textContent = (entry.icon ? entry.icon + " " : "") + entry.label;
+    option.disabled = entry.id === editingGlobalMenuId;
+    parent.append(option);
+  }
+  rows.replaceChildren();
+  if(!globalMenus.length){
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = "No custom menu entries yet.";
+    row.append(cell);
+    rows.append(row);
+    return;
+  }
+  for(const entry of [...globalMenus].sort((a,b)=>a.order-b.order || a.label.localeCompare(b.label))){
+    const row = document.createElement("tr");
+    const menuCell = document.createElement("td");
+    menuCell.textContent = (entry.icon ? entry.icon + " " : "") + entry.label;
+    const idCell = document.createElement("td");
+    idCell.textContent = entry.id + (entry.parentId ? " / " + entry.parentId : " / top-level");
+    const pathCell = document.createElement("td");
+    pathCell.textContent = entry.path;
+    const rolesCell = document.createElement("td");
+    rolesCell.textContent = (entry.roles || []).join(", ");
+    const statusCell = document.createElement("td");
+    statusCell.textContent = entry.enabled ? "Enabled" : "Disabled";
+    const actionCell = document.createElement("td");
+    const edit = document.createElement("button");
+    edit.type = "button"; edit.className = "btn btn-outline-primary btn-sm me-1"; edit.textContent = "Edit";
+    edit.addEventListener("click",()=>editGlobalMenu(entry.id));
+    const remove = document.createElement("button");
+    remove.type = "button"; remove.className = "btn btn-outline-danger btn-sm"; remove.textContent = "Delete";
+    remove.addEventListener("click",()=>deleteGlobalMenu(entry.id));
+    actionCell.append(edit, remove);
+    row.append(menuCell, idCell, pathCell, rolesCell, statusCell, actionCell);
+    rows.append(row);
+  }
+}
+function editGlobalMenu(id){
+  const entry = globalMenus.find(item=>item.id===id);
+  if(!entry) return;
+  editingGlobalMenuId = id;
+  document.getElementById("globalMenuId").value = entry.id;
+  document.getElementById("globalMenuId").disabled = true;
+  document.getElementById("globalMenuLabel").value = entry.label;
+  document.getElementById("globalMenuPath").value = entry.path;
+  document.getElementById("globalMenuParent").value = entry.parentId || "";
+  document.getElementById("globalMenuIcon").value = entry.icon || "";
+  document.getElementById("globalMenuOrder").value = String(entry.order ?? 100);
+  document.getElementById("globalMenuEnabled").checked = entry.enabled !== false;
+  document.querySelectorAll(".global-menu-role").forEach(input=>input.checked=(entry.roles||[]).includes(input.value));
+  document.getElementById("globalMenuSave").textContent = "Update menu item";
+  menuStatus("Editing " + entry.label);
+  renderGlobalMenus();
+}
+async function persistGlobalMenus(nextMenus, successMessage){
+  const save = document.getElementById("globalMenuSave");
+  save.disabled = true;
+  menuStatus("Saving securely…");
+  try{
+    const result = await saveGlobalMenuRegistry({ menus: nextMenus });
+    globalMenus = nextMenus;
+    resetGlobalMenuForm();
+    menuStatus(successMessage + " · " + result.count + " menu item(s).");
+  }catch(error){
+    menuStatus(error.message || "Menu registry update failed.", true);
+  }finally{
+    save.disabled = false;
+  }
+}
+async function deleteGlobalMenu(id){
+  if(!confirm("Delete this menu and all its submenus?")) return;
+  const removeIds = new Set([id]);
+  let changed = true;
+  while(changed){
+    changed = false;
+    for(const item of globalMenus){
+      if(item.parentId && removeIds.has(item.parentId) && !removeIds.has(item.id)){
+        removeIds.add(item.id); changed = true;
+      }
+    }
+  }
+  await persistGlobalMenus(globalMenus.filter(item=>!removeIds.has(item.id)), "Menu item(s) deleted and audited");
+}
+async function loadGlobalMenus(){
+  document.getElementById("globalMenuPanel").hidden = false;
+  const snapshot = await getDoc(rootDoc(db, "system", "uiRegistry"));
+  globalMenus = snapshot.exists() && Array.isArray(snapshot.data().menus)
+    ? snapshot.data().menus
+    : defaultGlobalMenus.map(entry=>({...entry,roles:[...entry.roles]}));
+  renderGlobalMenus();
+  const form = document.getElementById("globalMenuForm");
+  if(!form.dataset.bound){
+    form.dataset.bound = "true";
+    form.addEventListener("submit", async event=>{
+      event.preventDefault();
+      try{
+        const id = document.getElementById("globalMenuId").value.trim().toLowerCase();
+        const roles = [...document.querySelectorAll(".global-menu-role:checked")].map(input=>input.value);
+        if(!roles.length) throw new Error("Select at least one role.");
+        const entry = {
+          id,
+          label: document.getElementById("globalMenuLabel").value.trim(),
+          path: document.getElementById("globalMenuPath").value.trim(),
+          parentId: document.getElementById("globalMenuParent").value || null,
+          icon: document.getElementById("globalMenuIcon").value.trim(),
+          order: Number(document.getElementById("globalMenuOrder").value),
+          enabled: document.getElementById("globalMenuEnabled").checked,
+          roles
+        };
+        const next = editingGlobalMenuId
+          ? globalMenus.map(item=>item.id===editingGlobalMenuId ? entry : item)
+          : [...globalMenus, entry];
+        await persistGlobalMenus(next, editingGlobalMenuId ? "Menu item updated and audited" : "Menu item added and audited");
+      }catch(error){ menuStatus(error.message || "Check the menu fields.", true); }
+    });
+    document.getElementById("globalMenuReset").addEventListener("click",resetGlobalMenuForm);
+  }
+}
 async function readCollection(name){
   try{ return (await getDocs(tenantCollection(db, tenantId, name))).docs.map((item)=>({...item.data(),id:item.id})); }
   catch(error){ return { error: error.message || "Permission denied" }; }
@@ -99,8 +253,60 @@ onAuthStateChanged(auth, async(user)=>{
     const profileSnapshot = await getDoc(doc(db, "users", user.uid));
     if(!profileSnapshot.exists()) throw new Error("Your tenant profile could not be verified.");
     const profile = profileSnapshot.data();
-    if(profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId) throw new Error("This page is restricted to an active Mess Admin.");
-    adminUser = user; tenantId = profile.messId;
+    const tokenResult = await user.getIdTokenResult(true);
+    const globalAdmin = tokenResult.claims.globalAdmin === true;
+    if(globalAdmin){
+      document.querySelectorAll('[id="adminDashboardMenu"]').forEach((item)=>item.classList.remove("d-none"));
+      sessionStorage.setItem("userRole","admin");
+    }
+    const activateButton = document.getElementById("activateGlobalAdminBtn");
+    if(globalAdmin){ activateButton.hidden = true; }
+    else {
+      activateButton.addEventListener("click", async()=>{
+        activateButton.disabled = true;
+        try{
+          const result = await activateGlobalAdmin({});
+          await user.getIdToken(true);
+          setText("adminGreeting", result.message || "Global Admin activated. Reloading…");
+          location.reload();
+        }catch(error){
+          activateButton.disabled = false;
+          showError(error.message || "Global Admin activation is not configured for this account.");
+        }
+      });
+    }
+    if(!globalAdmin && (profile.role !== "admin" || !["active", "Active", undefined].includes(profile.status) || !profile.messId)) throw new Error("This page is restricted to an active Mess Admin.");
+    if(globalAdmin){
+      await loadGlobalMenus();
+      const panel = document.getElementById("globalAdminPanel");
+      const selector = document.getElementById("globalMessSelect");
+      const status = document.getElementById("globalMessStatus");
+      panel.hidden = false;
+      const messSnapshot = await getDocs(collection(db, "messes"));
+      const messes = messSnapshot.docs.map((item)=>({id:item.id,...item.data()}))
+        .sort((a,b)=>String(a.messName||a.name||a.id).localeCompare(String(b.messName||b.name||b.id)));
+      if(!messes.length) throw new Error("No Mess records are available to this Global Admin.");
+      const selectedId = sessionStorage.getItem("globalAdminMessId") || profile.messId || messes[0].id;
+      selector.replaceChildren(...messes.map((mess)=>{
+        const option = document.createElement("option");
+        option.value = mess.id;
+        option.textContent = `${mess.messName||mess.name||"Unnamed Mess"} · ${mess.id}`;
+        return option;
+      }));
+      selector.value = messes.some((item)=>item.id===selectedId) ? selectedId : messes[0].id;
+      sessionStorage.setItem("globalAdminMessId",selector.value);
+      sessionStorage.setItem("messId",selector.value);
+      sessionStorage.setItem("userRole","admin");
+      status.textContent = `${messes.length} Mess account(s) available. Changes are recorded under your Global Admin UID.`;
+      selector.addEventListener("change",()=>{
+        sessionStorage.setItem("globalAdminMessId",selector.value);
+        sessionStorage.setItem("messId",selector.value);
+        sessionStorage.setItem("userRole","admin");
+        location.reload();
+      });
+    }
+    adminUser = user;
+    tenantId = globalAdmin ? sessionStorage.getItem("globalAdminMessId") : profile.messId;
     const [members, meals, expenses, funds, deposits, audits, paymentRecords] = await Promise.all([readCollection("members"),readCollection("meals"),readCollection("expenses"),readCollection("fundTransactions"),readCollection("deposits"),readCollection("membershipAudit"),readCollection("subscriptionPayments")]);
     const rows = [["Members",members,(value)=>value.filter((item)=>!item.status||!["inactive","disabled"].includes(String(item.status).toLowerCase())).length],["Meals this month",meals,(value)=>value.filter((item)=>String(item.date||"").startsWith(month)).length],["Active expenses",expenses,(value)=>value.filter((item)=>String(item.status||"active").toLowerCase()!=="void").length],["Fund transactions",funds,(value)=>value.length],["Deposits",deposits,(value)=>value.length]];
     const financialAlert = document.getElementById("financialIntegrityAlert");

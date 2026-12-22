@@ -1,3 +1,5 @@
+import { validateMessConfiguration } from "./mess-config-helpers.mjs";
+
 export class AuthFlowError extends Error {
   constructor(stage, cause){
     super(`${stage}: ${cause?.message || "Unknown error"}`);
@@ -55,7 +57,8 @@ export async function runManagerRegistrationFlow({
   signInExisting,
   refreshUser,
   sendVerification,
-  ensureRecords
+  ensureRecords,
+  deferProvisioningUntilVerified = true
 }){
   let credential;
   let resumedExistingAccount = false;
@@ -86,12 +89,27 @@ export async function runManagerRegistrationFlow({
 
   await runAuthStage("Authentication refresh", ()=>refreshUser(user));
 
+  let verificationError = null;
+  if(!user.emailVerified && deferProvisioningUntilVerified){
+    try{
+      await runAuthStage("Email verification", ()=>sendVerification(user));
+    }catch(error){
+      verificationError = error;
+    }
+    return {
+      credential,
+      user,
+      resumedExistingAccount,
+      verificationError,
+      recordPlan: { created: false, pendingVerification: true }
+    };
+  }
+
   const recordPlan = await runAuthStage(
     "Registration profile and tenant setup",
     ()=>ensureRecords(user, resumedExistingAccount)
   );
 
-  let verificationError = null;
   if(!user.emailVerified && recordPlan?.created !== false){
     try{
       await sendVerification(user);
@@ -111,19 +129,26 @@ export async function runManagerRegistrationFlow({
 
 export function planManagerRegistrationRecords(
   user,
-  {managerName, messName},
-  {
+  details = {},
+  options = {}
+){
+  const {managerName, messName} = details;
+  const {
     profile = null,
     mess = null,
     settings = null,
     legacyProfileFound = false
-  } = {}
-){
+  } = options;
   if(!user?.uid || !user.email){
     throw new Error("A signed-in email account is required.");
   }
 
   const email = user.email.trim().toLowerCase();
+  const configuration = validateMessConfiguration({
+    countryCode:details.countryCode || "BD",
+    currencyCode:details.currencyCode || "BDT",
+    language:details.language || "en"
+  });
   if(profile){
     if(
       typeof profile.email !== "string"
@@ -197,7 +222,9 @@ export function planManagerRegistrationRecords(
       kind:"settings",
       data:{
         messName:tenantName,
-        adminName:profile?.username || managerName
+        adminName:profile?.username || managerName,
+        ...configuration,
+        currencyVersion:1
       }
     });
   }

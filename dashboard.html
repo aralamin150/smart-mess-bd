@@ -360,6 +360,12 @@ Loading Smart Mess BD...
 
 <div class="topbar position-relative">
 
+<div id="messSwitcherWrap" class="container-fluid mb-3 d-none" style="max-width:520px">
+  <label for="messSwitcher" class="form-label fw-semibold mb-1">বর্তমান মেস নির্বাচন</label>
+  <select id="messSwitcher" class="form-select" aria-label="Select active Mess"></select>
+  <small class="text-muted">একই অ্যাকাউন্টের অনুমোদিত মেসগুলোর মধ্যে পরিবর্তন করুন।</small>
+</div>
+
 <div>
 
 <div class="w-100 text-center">
@@ -451,6 +457,30 @@ id="logoutBtn">
 
 </div>
 
+<!-- SUBSCRIPTION SUMMARY -->
+<div class="today-menu-card subscription-summary" id="dashboardSubscription" aria-labelledby="dashboardSubscriptionTitle">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h3 class="mb-0" id="dashboardSubscriptionTitle">📅 Subscription</h3>
+    <a class="btn btn-outline-success btn-sm" href="subscription.html">Subscription Details</a>
+  </div>
+  <div class="row g-3">
+    <div class="col-md-4"><div class="menu-item mb-0"><small>Current Plan</small><h5 id="dashboardSubscriptionPlan" class="mb-0">Loading…</h5></div></div>
+    <div class="col-md-4"><div class="menu-item mb-0"><small>Status</small><h5 id="dashboardSubscriptionStatus" class="mb-0">Checking…</h5></div></div>
+    <div class="col-md-4"><div class="menu-item mb-0"><small>Expiry / Remaining</small><h5 id="dashboardSubscriptionExpiry" class="mb-0">Checking…</h5></div></div>
+  </div>
+</div>
+
+<!-- CENTRAL NOTIFICATION CENTER -->
+<div id="notificationCenter" class="today-menu-card notification-center">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h3 class="mb-0">🔔 Notification Center <span class="badge bg-danger" id="notificationCount">0</span></h3>
+    <div class="d-flex gap-2"><button type="button" class="btn btn-outline-primary btn-sm" id="refreshNotifications">Refresh</button><button type="button" class="btn btn-outline-success btn-sm" id="markAllNotificationsRead">দেখানো সব পড়া হয়েছে</button></div>
+  </div>
+  <div id="notificationList" aria-live="polite">
+    <p class="notification-empty">নোটিফিকেশন লোড হচ্ছে...</p>
+  </div>
+</div>
+
 <!-- DASHBOARD CARDS -->
 
 <div class="row g-4 mt-3">
@@ -471,8 +501,9 @@ id="logoutBtn">
 
 <div class="col-md-4">
 <div class="dashboard-card card-rate">
-<h5><i class="fas fa-money-bill-wave me-2"></i>Meal Rate</h5>
-<h2 id="mealRate">Unavailable</h2>
+<h5><i class="fas fa-money-bill-wave me-2"></i><span id="mealRateTitle">Meal Rate</span></h5>
+<h2 id="mealRate">Not calculated</h2>
+<small id="mealRateNote" class="text-white">Waiting for verified food-cost data</small>
 </div>
 </div>
 
@@ -708,17 +739,6 @@ onclick="location.href='pages/reports/reports.html'">
   <div id="bazarDutyDashboardList" class="row g-2" aria-live="polite"></div>
 </div>
 
-<!-- CENTRAL NOTIFICATION CENTER -->
-<div id="notificationCenter" class="today-menu-card notification-center">
-  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-    <h3 class="mb-0">🔔 Notification Center <span class="badge bg-danger" id="notificationCount">0</span></h3>
-    <div class="d-flex gap-2"><button type="button" class="btn btn-outline-primary btn-sm" id="refreshNotifications">Refresh</button><button type="button" class="btn btn-outline-success btn-sm" id="markAllNotificationsRead">দেখানো সব পড়া হয়েছে</button></div>
-  </div>
-  <div id="notificationList" aria-live="polite">
-    <p class="notification-empty">নোটিফিকেশন লোড হচ্ছে...</p>
-  </div>
-</div>
-
 <!-- ACTIVITY PANEL -->
 
 <div class="today-menu-card">
@@ -837,6 +857,27 @@ Next ▶
 <script src="assets/js/toast.js"></script>
 
 <script src="assets/js/loader.js"></script>
+<script>
+(() => {
+  const loader = document.getElementById("loader");
+  const message = document.createElement("p");
+  message.id = "dashboardStartupError";
+  message.hidden = true;
+  message.setAttribute("role", "alert");
+  message.style.cssText = "max-width: min(92vw, 560px); margin: 18px auto 0; text-align: center; color: #fff;";
+  message.innerHTML = 'ড্যাশবোর্ড চালু হতে দেরি হচ্ছে। ইন্টারনেট ও Firebase সংযোগ পরীক্ষা করুন। <a href="login.html" style="color:#fff;text-decoration:underline">লগইন পেজে ফিরুন</a> অথবা <button type="button" id="dashboardRetry" style="border:0;border-radius:6px;padding:5px 10px">আবার চেষ্টা করুন</button>';
+  loader?.querySelector(".spinner-box")?.append(message);
+  document.getElementById("dashboardRetry")?.addEventListener("click", () => window.location.reload());
+  window.setTimeout(() => {
+    if (document.body.classList.contains("dashboard-auth-pending")) {
+      if (loader) loader.style.display = "flex";
+      message.hidden = false;
+      const heading = loader?.querySelector("h4");
+      if (heading) heading.textContent = "Dashboard could not finish loading";
+    }
+  }, 20000);
+})();
+</script>
 <script type="module" src="assets/js/dashboard.js"></script>
 <script type="module" src="assets/js/bazar-duty.js"></script>
 <script type="module" src="assets/js/notifications.js"></script>
